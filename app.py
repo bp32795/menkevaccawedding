@@ -20,7 +20,7 @@ import logging
 import unicodedata
 import uuid
 from dotenv import load_dotenv
-from rsvp_tracking import build_household_tracking, query_household_documents
+from rsvp_tracking import build_household_tracking, normalize_name, query_household_documents
 
 # Try to import Azure Communication Services (optional)
 try:
@@ -610,6 +610,28 @@ def rsvp_admin():
     )
 
 
+def get_confirmed_seating_guests(households, responses, overrides):
+    """Include yes households except guests explicitly named in their no responses."""
+    tracking = build_household_tracking(households, responses, overrides)
+    unmatched_declines = [
+        f" {normalize_name(response['party_names'])} "
+        for response in tracking['unmatched_responses'] if response['attending'] == 'no'
+    ]
+    guests = {}
+    for household in tracking['households']:
+        if not any(response['attending'] == 'yes' for response in household['responses']):
+            continue
+        declines = [
+            f" {normalize_name(response['party_names'])} "
+            for response in household['responses'] if response['attending'] == 'no'
+        ] + unmatched_declines
+        for index, name in enumerate(household['names']):
+            normalized = normalize_name(name)
+            if normalized and not any(f' {normalized} ' in decline for decline in declines):
+                guests[f"{household['id']}:{index}"] = name
+    return guests
+
+
 @app.route('/rsvp/admin/seating', methods=['GET', 'POST'])
 def rsvp_seating():
     """Read or conditionally save the couple's single shared 96-seat chart."""
@@ -640,24 +662,20 @@ def rsvp_seating():
 
     chart_id = 'wedding-seating-chart'
     try:
-        households = list(container.query_items(
-            query='SELECT c.id, c.names FROM c WHERE c.document_type = @document_type',
-            parameters=[{'name': '@document_type', 'value': 'guest_household'}],
+        households, overrides = query_household_documents(container)
+        responses = list(container.query_items(
+            query=(
+                'SELECT c.id, c.attending, c.party_names FROM c '
+                'WHERE c.document_type = @document_type'
+            ),
+            parameters=[{'name': '@document_type', 'value': 'rsvp'}],
             enable_cross_partition_query=True
         ))
-        guests = {
-            f'{household["id"]}:{index}': name
-            for household in households
-            for index, name in enumerate(household['names'])
-        }
+        guests = get_confirmed_seating_guests(households, responses, overrides)
         try:
             chart = container.read_item(item=chart_id, partition_key=chart_id)
         except cosmos_exceptions.CosmosResourceNotFoundError:
             chart = {'assignments': {}, 'guest_names': {}, '_etag': None}
-        # Keep seated names visible even if their imported household is later removed.
-        for guest_id in chart['assignments'].values():
-            if guest_id not in guests:
-                guests[guest_id] = chart['guest_names'][guest_id]
 
         if request.method == 'POST':
             if data['version'] != chart['_etag']:
@@ -674,7 +692,10 @@ def rsvp_seating():
                         for seat, guest_id in assignments.items()) or
                     len(set(assignments.values())) != len(assignments)):
                 app.logger.warning('Rejected invalid seating chart assignments')
-                return chart_error('Choose each guest at most once in seats 1 through 96.', 400)
+                return chart_error(
+                    'Choose eligible guests at most once in seats 1 through 96. '
+                    'Reload if RSVP answers have changed.', 400
+                )
             document = {
                 'id': chart_id,
                 'document_type': 'seating_chart',
@@ -692,6 +713,26 @@ def rsvp_seating():
                     match_condition=MatchConditions.IfNotModified
                 )
             return jsonify({'version': saved['_etag'], 'updated_at': saved['updated_at']})
+
+        valid_assignments = {
+            seat: guest_id for seat, guest_id in chart['assignments'].items()
+            if guest_id in guests
+        }
+        removed_count = len(chart['assignments']) - len(valid_assignments)
+        if removed_count:
+            updated_chart = {
+                'id': chart_id,
+                'document_type': 'seating_chart',
+                'assignments': valid_assignments,
+                'guest_names': {
+                    guest_id: guests[guest_id] for guest_id in valid_assignments.values()
+                },
+                'updated_at': datetime.now(timezone.utc).isoformat()
+            }
+            chart = container.replace_item(
+                item=chart_id, body=updated_chart, etag=chart['_etag'],
+                match_condition=MatchConditions.IfNotModified
+            )
     except (cosmos_exceptions.CosmosResourceExistsError,
             cosmos_exceptions.CosmosAccessConditionFailedError):
         app.logger.warning('Concurrent seating chart save rejected by the database')
@@ -702,6 +743,28 @@ def rsvp_seating():
         app.logger.exception('Seating chart database operation failed')
         return chart_error('The seating chart could not be loaded or saved. Please try again.', 503)
 
+    if request.args.get('print') == '1':
+        if chart['_etag'] is None:
+            return render_template(
+                'seating_print.html', error='Save the chart before printing.'
+            ), 409
+        tables = []
+        for table_number in range(1, 7):
+            seats = []
+            for seat_number in range(1, 17):
+                seat_id = str((table_number - 1) * 16 + seat_number)
+                guest_id = chart['assignments'].get(seat_id)
+                seats.append({
+                    'number': seat_number,
+                    'name': guests[guest_id] if guest_id else ''
+                })
+            tables.append({
+                'number': table_number,
+                'seats': seats,
+                'occupied': sum(bool(seat['name']) for seat in seats)
+            })
+        return render_template('seating_print.html', tables=tables)
+
     if 'rsvp_admin_csrf' not in session:
         session['rsvp_admin_csrf'] = secrets.token_urlsafe(32)
     return render_template('seating_admin.html', seating_data={
@@ -710,7 +773,7 @@ def rsvp_seating():
         'version': chart['_etag'],
         'updated_at': chart.get('updated_at'),
         'csrf_token': session['rsvp_admin_csrf']
-    })
+    }, removed_count=removed_count)
 
 
 @app.route('/rsvp/edit/<token>')

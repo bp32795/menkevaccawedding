@@ -164,10 +164,12 @@ Open **Seating chart** from the private RSVP overview, or visit `/rsvp/admin/sea
 It uses the same `admin` username and `RSVP_ADMIN_PASSWORD`, private response headers,
 and session-specific CSRF protection. No guest names or chart links appear in public navigation.
 
-The chart has **6 tables with 16 numbered seats each**. All people from the imported
-guest list are available, including those without a confirmed RSVP; review attendance
-in the overview when deciding whom to seat. Each person has a distinct identifier,
-even when names repeat. Import the guest list first if the list is empty.
+The chart has **6 tables with 16 numbered seats each**. It includes imported guests in
+households matched to a Yes RSVP, except people explicitly named on a No RSVP. An
+unmatched No RSVP excludes all exact-name matches until it is manually matched, so
+duplicate names need review in the overview. Other unmatched or ambiguous RSVPs also
+need review. Each person has a distinct identifier, even when names repeat. Import the
+guest list first if the list is empty.
 
 Drag names into seats, or select a name and then select a seat (also works with touch
 and keyboard). Moving between occupied seats swaps the guests; moving an unassigned
@@ -181,9 +183,13 @@ and deployments; no new infrastructure or settings are required. Changes are **n
 autosaved**. Use **Load latest chart** before editing to see the other person's work.
 Concurrent saves are version-checked atomically: a stale save is rejected rather than
 overwriting the other person's changes. Local edits remain visible after an error;
-loading the latest chart discards them after confirmation. A seated name is retained
-if its household is later removed from the imported list, so roster changes do not
-silently erase assignments.
+loading the latest chart discards them after confirmation. When the chart is opened,
+seats for guests who are no longer eligible are automatically removed from the saved
+chart. That update is version-checked to avoid overwriting concurrent edits.
+
+Each table shows its filled-chair count in the center. Choose **Print saved chart / PDF**
+to open a printable copy of the latest saved seating chart; use your browser's print
+dialog to print it or save it as a PDF. Unsaved changes are not included.
 
 ### Built-in Email Server 🎯
 

@@ -27,16 +27,34 @@ class SeatingChartTestCase(unittest.TestCase):
         self.auth = ('admin', 'test-seating-password')
         self.document = None
         self.container = Mock()
-        self.container.query_items.return_value = [
+        self.households = [
             {'id': 'household-one', 'names': ['Taylor Smith', 'Jordan Smith']},
             {'id': 'household-two', 'names': ['Taylor Smith']}
         ]
+        self.responses = [{
+            'id': 'response-one', 'attending': 'yes',
+            'party_names': 'Taylor Smith, Jordan Smith'
+        }]
+        self.overrides = [
+            {'id': 'match-one', 'household_id': 'household-one', 'rsvp_ids': ['response-one']},
+            {'id': 'match-two', 'household_id': 'household-two', 'rsvp_ids': ['response-one']}
+        ]
+        self.container.query_items.side_effect = self.query_documents
         self.container.read_item.side_effect = self.read_chart
         self.container.create_item.side_effect = self.create_chart
         self.container.replace_item.side_effect = self.replace_chart
         container_patch = patch('app.get_response_container', return_value=self.container)
         container_patch.start()
         self.addCleanup(container_patch.stop)
+
+    def query_documents(self, query, parameters, **kwargs):
+        """Return the requested type of mocked Cosmos document."""
+        document_type = parameters[0]['value']
+        return {
+            'guest_household': self.households,
+            'rsvp_household_match': self.overrides,
+            'rsvp': self.responses
+        }[document_type]
 
     def read_chart(self, **kwargs):
         """Read a copy, as a remote client would."""
@@ -145,16 +163,145 @@ class SeatingChartTestCase(unittest.TestCase):
         self.container.create_item.assert_not_called()
         self.container.replace_item.assert_not_called()
 
-    def test_roster_changes_preserve_saved_names(self):
-        """Removing an imported household must not silently erase assigned seats."""
+    def test_ineligible_guests_are_removed_from_saved_seats(self):
+        """An RSVP change removes affected seats from the shared saved document."""
+        data = self.load_chart()
+        self.save_chart(data, {'1': 'household-one:0', '2': 'household-one:1'})
+        self.responses.append({
+            'id': 'declined', 'party_names': 'Jordan Smith', 'attending': 'no'
+        })
+        self.overrides[0]['rsvp_ids'].append('declined')
+
+        latest = self.load_chart()
+
+        self.assertEqual(latest['assignments'], {'1': 'household-one:0'})
+        self.assertNotIn('household-one:1', latest['guests'])
+        self.assertEqual(self.document['assignments'], {'1': 'household-one:0'})
+        self.assertEqual(latest['version'], 'version-2')
+        self.assertEqual(self.load_chart(self.partner)['assignments'], latest['assignments'])
+
+    def test_unmatched_no_response_is_conservatively_excluded(self):
+        """A duplicate name on an unmatched decline is not offered for seating."""
+        self.households = [
+            {'id': 'one', 'names': ['Taylor Smith', 'Alex Lee']},
+            {'id': 'two', 'names': ['Jordan Smith', 'Alex Lee']}
+        ]
+        self.responses = [
+            {'id': 'yes-one', 'party_names': 'Taylor Smith', 'attending': 'yes'},
+            {'id': 'yes-two', 'party_names': 'Jordan Smith', 'attending': 'yes'},
+            {'id': 'no', 'party_names': 'Alex Lee', 'attending': 'no'}
+        ]
+        self.overrides = []
+
+        data = self.load_chart()
+
+        self.assertEqual(data['guests'], {
+            'one:0': 'Taylor Smith', 'two:0': 'Jordan Smith'
+        })
+
+    def test_decline_manually_matched_elsewhere_does_not_exclude_a_namesake(self):
+        """A resolved decline affects only the household it was matched to."""
+        self.households = [
+            {'id': 'one', 'names': ['Taylor Smith', 'Alex Lee']},
+            {'id': 'two', 'names': ['Jordan Smith', 'Alex Lee']}
+        ]
+        self.responses = [
+            {'id': 'yes-one', 'party_names': 'Taylor Smith', 'attending': 'yes'},
+            {'id': 'yes-two', 'party_names': 'Jordan Smith', 'attending': 'yes'},
+            {'id': 'no', 'party_names': 'Alex Lee', 'attending': 'no'}
+        ]
+        self.overrides = [{
+            'id': 'match-two', 'household_id': 'two',
+            'rsvp_ids': ['yes-two', 'no']
+        }]
+
+        data = self.load_chart()
+
+        self.assertEqual(data['guests'], {
+            'one:0': 'Taylor Smith', 'one:1': 'Alex Lee', 'two:0': 'Jordan Smith'
+        })
+
+    def test_only_yes_households_excluding_explicit_no_responses_are_seatable(self):
+        """Include matched yes households, but exclude declines and unanswered households."""
+        self.households = [
+            {'id': 'one', 'names': ['Taylor Smith', 'Jordan Smith', 'Sam Smith']},
+            {'id': 'two', 'names': ['Alex Jones']},
+            {'id': 'three', 'names': ['Casey Brown']},
+            {'id': 'four', 'names': ['Riley Green']}
+        ]
+        self.responses = [
+            {'id': 'yes', 'party_names': 'Taylor Smith', 'attending': 'yes'},
+            {'id': 'no', 'party_names': 'JORDAN SMITH', 'attending': 'no'},
+            {'id': 'declined', 'party_names': 'Alex Jones', 'attending': 'no'}
+        ]
+        self.overrides = [{
+            'id': 'match-four', 'household_id': 'four',
+            'rsvp_ids': [], 'admin_declined': True
+        }]
+
+        data = self.load_chart()
+
+        self.assertEqual(data['guests'], {
+            'one:0': 'Taylor Smith', 'one:2': 'Sam Smith'
+        })
+        self.assertEqual(self.save_chart(data, {'1': 'one:1'}).status_code, 400)
+        self.assertEqual(self.save_chart(data, {'1': 'two:0'}).status_code, 400)
+
+    def test_automatic_seat_removal_does_not_overwrite_concurrent_edits(self):
+        """An atomic conflict reports failure instead of discarding another edit."""
+        data = self.load_chart()
+        self.save_chart(data, {'1': 'household-one:0'})
+        self.responses[0]['attending'] = 'no'
+        self.container.replace_item.side_effect = exceptions.CosmosAccessConditionFailedError(
+            status_code=412
+        )
+        response = self.client.get('/rsvp/admin/seating', auth=self.auth)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.document['assignments'], {'1': 'household-one:0'})
+
+    def test_print_view_uses_the_saved_shared_chart(self):
+        """Print the saved seats and occupancy, without unassigned guests."""
+        self.households[1]['names'] = ['Unassigned Guest']
         data = self.load_chart()
         guest_id = next(iter(data['guests']))
-        self.save_chart(data, {'1': guest_id})
-        self.container.query_items.return_value = []
-        latest = self.load_chart()
-        self.assertIn(guest_id, latest['guests'])
-        self.assertEqual(latest['assignments'], {'1': guest_id})
-        self.assertEqual(self.save_chart(latest, {}).status_code, 200)
+        saved = self.save_chart(data, {'1': guest_id, '96': 'household-one:1'})
+        self.assertEqual(saved.status_code, 200)
+
+        response = self.client.get('/rsvp/admin/seating?print=1', auth=self.auth)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('no-store', response.headers['Cache-Control'])
+        soup = BeautifulSoup(response.data, 'html.parser')
+        tables = soup.select('[data-print-table]')
+        self.assertEqual(len(tables), 6)
+        self.assertIn('1 / 16', tables[0].get_text(' ', strip=True))
+        self.assertIn('Taylor Smith', tables[0].get_text())
+        self.assertIn('0 / 16', tables[1].get_text(' ', strip=True))
+        self.assertIn('1 / 16', tables[5].get_text(' ', strip=True))
+        self.assertIn('Jordan Smith', tables[5].get_text())
+        self.assertNotIn('Unassigned Guest', soup.get_text())
+        self.assertEqual(self.client.get('/rsvp/admin/seating?print=1').status_code, 401)
+
+    def test_print_view_requires_a_saved_chart(self):
+        """An unsaved chart cannot be mistaken for an exported shared chart."""
+        response = self.client.get('/rsvp/admin/seating?print=1', auth=self.auth)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn(b'Save the chart before printing', response.data)
+
+    def test_print_view_removes_newly_ineligible_seats(self):
+        """Printing uses the reconciled shared chart rather than stale assignments."""
+        data = self.load_chart()
+        self.assertEqual(self.save_chart(data, {'1': 'household-one:1'}).status_code, 200)
+        self.responses.append({
+            'id': 'declined', 'party_names': 'Jordan Smith', 'attending': 'no'
+        })
+        self.overrides[0]['rsvp_ids'].append('declined')
+
+        response = self.client.get('/rsvp/admin/seating?print=1', auth=self.auth)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'Jordan Smith', response.data)
+        self.assertEqual(self.document['assignments'], {})
 
     def test_database_errors_are_visible(self):
         """Database failures are not mistaken for an empty or successfully saved chart."""

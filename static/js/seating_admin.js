@@ -92,7 +92,7 @@
         if (!matching.length) {
             const message = document.createElement('p');
             message.textContent = !Object.keys(guests).length
-                ? 'No imported guests. Import the guest list from the RSVP overview instructions first.'
+                ? 'No eligible guests. Check the guest list and RSVP matches in the overview.'
                 : !unassigned.length ? 'All guests are seated.'
                 : 'No unassigned guests match this search.';
             guestList.append(message);
@@ -114,7 +114,10 @@
             let occupied = 0;
             const grid = document.createElement('div');
             grid.className = 'seat-grid';
+            const occupancy = document.createElement('div');
+            occupancy.className = 'table-occupancy';
             for (let localSeat = 1; localSeat <= 16; localSeat += 1) {
+                if (localSeat === 9) grid.append(occupancy);
                 const seat = String((table - 1) * 16 + localSeat);
                 const guestId = assignments[seat];
                 if (guestId) occupied += 1;
@@ -146,7 +149,9 @@
                 });
                 grid.append(button);
             }
-            heading.textContent = `Table ${table} (${occupied}/16)`;
+            heading.textContent = `Table ${table}`;
+            occupancy.textContent = `${occupied} / 16 chairs filled`;
+            occupancy.setAttribute('aria-label', `Table ${table}: ${occupied} of 16 chairs filled`);
             body.append(heading, grid);
             card.append(body);
             column.append(card);

@@ -11,6 +11,7 @@
     .guest-button, .seat-button { overflow-wrap: anywhere; text-align: left; }
     .guest-button { display: block; width: 100%; margin-bottom: .5rem; }
     .seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    .table-occupancy { grid-column: 1 / -1; text-align: center; font-weight: 600; padding: .5rem; }
     .seat-button { min-height: 64px; white-space: normal; scroll-margin-top: 16rem; }
     .seating-selected { outline: 3px solid var(--primary-color); outline-offset: 2px; }
     [draggable="true"] { cursor: grab; }
@@ -29,18 +30,29 @@
             Dropping onto an occupied seat swaps the guests. Select a seated guest and choose
             <strong>Unassign selected guest</strong> to return them to the list.</p>
         <p class="text-muted">This is one shared chart for both of you. Save your changes, and load
-            the latest chart before starting another editing session. The list includes all imported
-            guests, not just confirmed attendees.</p>
+            the latest chart before starting another editing session. The list includes households
+            matched to a Yes RSVP, except people explicitly named on a No RSVP. Review unmatched
+            responses in the RSVP overview; an unmatched No excludes all exact-name matches.
+            Seats are automatically removed when guests are no longer eligible.</p>
+        {% if removed_count %}
+        <div class="alert alert-warning" role="status">
+            {{ removed_count }} seat{{ 's were' if removed_count != 1 else ' was' }}
+            removed because the guest{{ 's are' if removed_count != 1 else ' is' }} no longer eligible.
+        </div>
+        {% endif %}
         <noscript><div class="alert alert-warning">Enable JavaScript to edit the seating chart.</div></noscript>
         <div class="seating-toolbar rounded p-3 mb-4">
             <div class="d-flex flex-wrap gap-2">
                 <button id="save-chart" type="button" class="btn btn-primary" disabled>Save chart</button>
                 <button id="reload-chart" type="button" class="btn btn-outline-primary">Load latest chart</button>
+                <a href="{{ url_for('rsvp_seating', print=1) }}" target="_blank" rel="noopener"
+                   class="btn btn-outline-primary">Print saved chart / PDF</a>
                 <button id="unassign-guest" type="button" class="btn btn-outline-secondary" disabled>
                     Unassign selected guest
                 </button>
             </div>
             <p id="chart-status" class="mb-0 mt-2" role="status" aria-live="polite"></p>
+            <p class="small text-muted mb-0 mt-2">Printing uses the latest saved chart, not unsaved edits.</p>
             <p id="chart-error" class="alert alert-danger mb-0 mt-2" role="alert" hidden></p>
             <p id="selection-status" class="small mb-0 mt-2" aria-live="polite">No guest selected.</p>
         </div>
