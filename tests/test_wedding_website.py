@@ -67,6 +67,8 @@ class HomePageTestCase(WeddingWebsiteTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'Menke & Vacca', response.data)
         self.assertIn(b'Sofia Vacca', response.data)
+        self.assertNotIn(b'trackPageView', response.data)
+        self.assertNotIn(b'js.monitor.azure.com', response.data)
     
     def test_home_page_navigation_links(self):
         """Test that navigation links are present"""
@@ -80,6 +82,13 @@ class HomePageTestCase(WeddingWebsiteTestCase):
         response = self.client.get('/')
         self.assertIn(b'See Our Venue', response.data)
         self.assertIn(b'View Registry', response.data)
+
+    def test_wedding_time_and_calendar_link(self):
+        """The wedding time and Google Calendar event use 4:45 PM."""
+        response = self.client.get('/')
+        self.assertIn(b'4:45 PM', response.data)
+        self.assertIn(b'dates=20270101T164500/20270102T010000', response.data)
+        self.assertIn(b'ctz=America%2FPhoenix', response.data)
 
 
 class RSVPPageTestCase(WeddingWebsiteTestCase):
@@ -173,6 +182,37 @@ class RSVPPageTestCase(WeddingWebsiteTestCase):
         mock_guest_email.assert_called_once()
         self.assertEqual(mock_guest_email.call_args.args[0], stored_rsvp)
         self.assertIn('/rsvp/edit/', mock_guest_email.call_args.args[1])
+
+    @patch.dict(os.environ, {
+        'AZURE_COMMUNICATION_CONNECTION_STRING': 'configured'
+    })
+    @patch('app.send_email_via_azure', return_value=True)
+    def test_rsvp_email_subject_collapses_multiline_party_names(
+            self, mock_send_email):
+        """A guest on each line still produces a valid email subject."""
+        rsvp_record = {
+            'party_names': 'Taylor Smith\nJordan Smith',
+            'attending': 'yes',
+            'welcome_party': 'yes',
+            'party_size': 2,
+            'dietary_restrictions': '',
+            'couple_note': '',
+            'email': 'taylor@example.com',
+            'updated_at': '2026-10-03T12:00:00+00:00'
+        }
+
+        result = app_module.send_rsvp_notification_email(rsvp_record)
+
+        self.assertTrue(result)
+        subject = mock_send_email.call_args.args[1]
+        self.assertEqual(subject, 'New RSVP: Taylor Smith Jordan Smith')
+
+    def test_email_subject_removes_control_characters(self):
+        """Email subjects are safe for Azure and SMTP headers."""
+        subject = app_module.sanitize_email_subject(
+            'New RSVP: Taylor Smith\nJordan Smith\x00')
+
+        self.assertEqual(subject, 'New RSVP: Taylor Smith Jordan Smith')
 
     @patch('app.send_guest_rsvp_confirmation', return_value=False)
     @patch('app.send_rsvp_notification_email', return_value=False)

@@ -2,7 +2,7 @@
 
 {% block title %}RSVP Overview - Menke & Vacca Wedding{% endblock %}
 
-{% macro filter_controls(prefix, households=false) %}
+{% macro filter_controls(prefix, households=false, attending=true) %}
 <form class="row g-3 align-items-end mb-3" data-filter-controls hidden
       role="search" aria-label="{{ 'Household' if households else 'Submitted RSVP' }} filters">
     <div class="col-12 col-md">
@@ -21,6 +21,7 @@
         </select>
     </div>
     {% endif %}
+    {% if attending %}
     <div class="col-12 col-sm-6 col-md">
         <label for="{{ prefix }}-attending" class="form-label">Attending</label>
         <select id="{{ prefix }}-attending" class="form-select" data-filter-field="attending">
@@ -29,6 +30,7 @@
             <option value="no">No</option>
         </select>
     </div>
+    {% endif %}
     <div class="col-12 col-sm-6 col-md">
         <label for="{{ prefix }}-welcome" class="form-label">Welcome party</label>
         <select id="{{ prefix }}-welcome" class="form-select" data-filter-field="welcome_party">
@@ -58,6 +60,9 @@
         {% if error %}
         <div class="alert alert-danger" role="alert">{{ error }}</div>
         {% else %}
+        <a href="{{ url_for('rsvp_seating') }}" class="btn btn-primary mb-4">
+            <i class="fas fa-chair me-2" aria-hidden="true"></i>Seating chart
+        </a>
         <div class="mb-4" role="group" aria-label="Guest count totals">
             <div class="row g-3">
                 <div class="col-12 col-md-4">
@@ -123,9 +128,9 @@
             </span>
         </div>
         <noscript><p class="text-muted">Enable JavaScript to filter the tables.</p></noscript>
-        <h2 class="h4 serif-font">Submitted RSVPs</h2>
+        <h2 class="h4 serif-font">Confirmed RSVPs</h2>
         <div data-filter-scope data-filter-unit="RSVPs">
-        {{ filter_controls('responses') }}
+        {{ filter_controls('responses', attending=false) }}
         <div class="card">
             <div class="table-responsive">
                 <table class="table table-striped align-middle mb-0">
@@ -139,7 +144,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for response in responses %}
+                        {% for response in confirmed_responses %}
                         <tr data-filter-group data-response-row
                             data-search-names="{{ response.party_names }}"
                             data-attending="{{ 'yes' if response.attending == 'yes' else 'no' }}"
@@ -152,7 +157,7 @@
                         {% else %}
                         <tr>
                             <td colspan="4" class="text-center text-muted py-4">
-                                No RSVPs have been submitted yet.
+                                No guests have confirmed attendance yet.
                             </td>
                         </tr>
                         {% endfor %}

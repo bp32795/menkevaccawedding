@@ -24,7 +24,7 @@
         function applyFilters() {
             const search = normalizeNames(fields.search.value).split(' ').filter(Boolean);
             const status = fields.status ? fields.status.value : '';
-            const attending = fields.attending.value;
+            const attending = fields.attending ? fields.attending.value : '';
             const welcomeParty = fields.welcome_party.value;
             let visible = 0;
 

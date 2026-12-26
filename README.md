@@ -158,6 +158,33 @@ and requires JavaScript. Filters reset when the page reloads or a match is saved
 
 ## Development Features
 
+### Shared seating chart
+
+Open **Seating chart** from the private RSVP overview, or visit `/rsvp/admin/seating`.
+It uses the same `admin` username and `RSVP_ADMIN_PASSWORD`, private response headers,
+and session-specific CSRF protection. No guest names or chart links appear in public navigation.
+
+The chart has **6 tables with 16 numbered seats each**. All people from the imported
+guest list are available, including those without a confirmed RSVP; review attendance
+in the overview when deciding whom to seat. Each person has a distinct identifier,
+even when names repeat. Import the guest list first if the list is empty.
+
+Drag names into seats, or select a name and then select a seat (also works with touch
+and keyboard). Moving between occupied seats swaps the guests; moving an unassigned
+guest onto an occupied seat returns the previous guest to the unassigned list.
+Drag seated guests back to the unassigned list or use **Unassign selected guest**.
+Search filters only the unassigned list.
+
+Choose **Save chart** to publish edits to one shared document in the existing Cosmos
+response container. Both admins see the same saved chart across browsers, restarts,
+and deployments; no new infrastructure or settings are required. Changes are **not
+autosaved**. Use **Load latest chart** before editing to see the other person's work.
+Concurrent saves are version-checked atomically: a stale save is rejected rather than
+overwriting the other person's changes. Local edits remain visible after an error;
+loading the latest chart discards them after confirmation. A seated name is retained
+if its household is later removed from the imported list, so roster changes do not
+silently erase assignments.
+
 ### Built-in Email Server 🎯
 
 The app automatically starts a local SMTP server for development:

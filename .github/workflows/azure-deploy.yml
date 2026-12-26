@@ -6,6 +6,10 @@ on:
     branches: [ master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  id-token: write
+
 env:
   AZURE_WEBAPP_NAME: menkevaccawedding
   AZURE_TEST_WEBAPP_NAME: menkevaccawedding-test
@@ -59,9 +63,11 @@ jobs:
         path: .
 
     - name: 'Login to Azure'
-      uses: azure/login@v1
+      uses: azure/login@v2
       with:
-        creds: ${{ secrets.AZURE_CREDENTIALS }}
+        client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_98F85FC66A6445DB99B8A5C375CA1EAF }}
+        tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_74F1695CB2834356BEA89C07B21ED803 }}
+        subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_92350B0D56724818AFDC7B6C23626611 }}
 
     - name: 'Deploy to Azure Test Web App'
       uses: azure/webapps-deploy@v2
@@ -87,9 +93,11 @@ jobs:
         path: .
 
     - name: 'Login to Azure'
-      uses: azure/login@v1
+      uses: azure/login@v2
       with:
-        creds: ${{ secrets.AZURE_CREDENTIALS }}
+        client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_98F85FC66A6445DB99B8A5C375CA1EAF }}
+        tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_74F1695CB2834356BEA89C07B21ED803 }}
+        subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_92350B0D56724818AFDC7B6C23626611 }}
 
     - name: 'Deploy to Azure Web App'
       uses: azure/webapps-deploy@v2

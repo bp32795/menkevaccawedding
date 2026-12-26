@@ -54,7 +54,7 @@ class RSVPAdminTestCase(unittest.TestCase):
 
     @patch('app.get_response_container')
     def test_overview_shows_only_requested_fields(self, mock_get_container):
-        """Both accepted and declined responses display only the four requested columns."""
+        """Only confirmed guests display, with only the four requested columns."""
         container = mock_get_container.return_value
         container.query_items.return_value = [
             {
@@ -99,10 +99,10 @@ class RSVPAdminTestCase(unittest.TestCase):
              for row in table.select('tbody tr')],
             [
                 ['Yes', '2', 'Yes', 'Taylor Smith\nJordan Smith'],
-                ['No', '0', 'No', 'Alex <script>alert(1)</script>'],
                 ['Yes', '1', 'No', 'Sam Jones']
             ]
         )
+        self.assertNotIn('Alex', table.get_text())
         for private_value in (
                 b'private@example.com', b'another-private@example.com',
                 b'Private couple note', b'Private dietary information',
@@ -204,11 +204,11 @@ class RSVPAdminTestCase(unittest.TestCase):
 
     @patch('app.get_response_container')
     def test_empty_overview(self, mock_get_container):
-        """A genuinely empty response set is distinguished from a database failure."""
+        """No confirmed guests is distinguished from a database failure."""
         mock_get_container.return_value.query_items.return_value = []
         response = self.client.get('/rsvp/admin', auth=self.auth)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b'No RSVPs have been submitted yet.', response.data)
+        self.assertIn(b'No guests have confirmed attendance yet.', response.data)
 
     @patch('app.get_response_container', return_value=None)
     def test_unavailable_database(self, mock_get_container):
@@ -277,12 +277,14 @@ class RSVPAdminTestCase(unittest.TestCase):
         self.assertEqual(len(scopes), 2)
         for scope in scopes:
             self.assertIsNotNone(scope.select_one('[data-filter-controls]'))
-            for field in ('search', 'attending', 'welcome_party'):
+            for field in ('search', 'welcome_party'):
                 self.assertIsNotNone(scope.select_one(f'[data-filter-field="{field}"]'))
             self.assertIsNotNone(scope.select_one('[data-filter-clear]'))
             self.assertIsNotNone(scope.select_one('[data-filter-count][aria-live="polite"]'))
             self.assertIsNotNone(scope.select_one('[data-filter-empty][hidden]'))
+        self.assertIsNone(scopes[0].select_one('[data-filter-field="attending"]'))
         self.assertIsNone(scopes[0].select_one('[data-filter-field="status"]'))
+        self.assertIsNotNone(scopes[1].select_one('[data-filter-field="attending"]'))
         self.assertIsNotNone(scopes[1].select_one('[data-filter-field="status"]'))
         households = scopes[1].select('tbody[data-filter-group]')
         self.assertEqual(len(households), 2)

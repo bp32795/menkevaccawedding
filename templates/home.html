@@ -3,6 +3,29 @@
 {% block title %}Home - Menke & Vacca Wedding{% endblock %}
 
 {% block content %}
+<section id="welcome-party" class="section-padding">
+    <div class="container">
+        <h2 class="section-title">Welcome Party</h2>
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <div class="card text-center">
+                    <div class="card-body p-4">
+                        <h3 class="h4 serif-font">Let's start the celebration!</h3>
+                        <p class="lead mb-2">December 31, 2026 &middot; 5:00&ndash;8:00 PM</p>
+                        <p>
+                            <a href="https://share.google/7ZxWuUYoSVfMIMUnj"
+                               target="_blank" rel="noopener noreferrer">Aunt Chilada's</a>
+                            &middot; Phoenix, Arizona
+                        </p>
+                        <p class="mb-0">Drop in and out anytime between 5:00 and 8:00 PM.
+                            We'd love to welcome you before the wedding!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- Hero Section -->
 <section class="hero-section">
     <div class="container">
@@ -14,7 +37,7 @@
                 </div>
                 <div class="wedding-date-announcement">
                     <h3 class="text-white mb-3">January 1st, 2027</h3>
-                    <p class="text-white-50">New Year's Day • Phoenix, Arizona</p>
+                    <p class="text-white-50">4:45 PM &bull; New Year's Day &bull; Phoenix, Arizona</p>
                 </div>
                 
                 <!-- Countdown Timer -->
@@ -78,9 +101,9 @@
                     <div class="card-body">
                         <i class="fas fa-calendar-alt fa-3x mb-3" style="color: var(--primary-color);"></i>
                         <h4 class="serif-font">When</h4>
-                        <p class="text-muted">January 1st, 2027</p>
+                        <p class="text-muted">January 1st, 2027 &middot; 4:45 PM</p>
                         <p>New Year's Day celebration in the beautiful Arizona sunshine!</p>
-                        <a href="https://www.google.com/calendar/render?action=TEMPLATE&text=Vacca+%26+Menke+Wedding&dates=20270101T180000/20270102T010000&location=Different+Pointe+of+View%2C+Hilton+Phoenix+Tapatio+Cliffs+Resort%2C+Phoenix%2C+AZ&details=Join+us+for+the+wedding+of+Sofia+Vacca+and+Brandon+Menke!" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm mt-2">
+                        <a href="https://www.google.com/calendar/render?action=TEMPLATE&text=Vacca+%26+Menke+Wedding&dates=20270101T164500/20270102T010000&ctz=America%2FPhoenix&location=Different+Pointe+of+View%2C+Hilton+Phoenix+Tapatio+Cliffs+Resort%2C+Phoenix%2C+AZ&details=Join+us+for+the+wedding+of+Sofia+Vacca+and+Brandon+Menke!" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm mt-2">
                             <i class="fas fa-calendar-plus me-2"></i>Add to Calendar
                         </a>
                     </div>
@@ -176,7 +199,7 @@
 <script>
 // Countdown Timer to Wedding Date
 function updateCountdown() {
-    const weddingDate = new Date('January 1, 2027 17:00:00').getTime();
+    const weddingDate = new Date('2027-01-01T16:45:00-07:00').getTime();
     const now = new Date().getTime();
     const timeLeft = weddingDate - now;
 

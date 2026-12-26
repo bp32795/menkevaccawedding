@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Seating Chart - Menke & Vacca Wedding{% endblock %}
+
+{% block extra_css %}
+<style>
+    .seating-admin { padding-top: 100px; }
+    .seating-toolbar { position: sticky; top: 76px; z-index: 10; background: var(--light-bg); }
+    .seating-admin .card:hover, .guest-button:hover, .seat-button:hover { transform: none; }
+    .guest-list { max-height: 65vh; overflow-y: auto; }
+    .guest-button, .seat-button { overflow-wrap: anywhere; text-align: left; }
+    .guest-button { display: block; width: 100%; margin-bottom: .5rem; }
+    .seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    .seat-button { min-height: 64px; white-space: normal; scroll-margin-top: 16rem; }
+    .seating-selected { outline: 3px solid var(--primary-color); outline-offset: 2px; }
+    [draggable="true"] { cursor: grab; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="seating-admin">
+    <div class="container py-5">
+        <a href="{{ url_for('rsvp_admin') }}" class="btn btn-outline-primary mb-3">Back to RSVP overview</a>
+        <h1 class="serif-font">Seating Chart</h1>
+        {% if error %}
+        <div class="alert alert-danger" role="alert">{{ error }}</div>
+        {% else %}
+        <p>6 tables, 16 seats each. Drag a guest to a seat, or select a name and then select a seat.
+            Dropping onto an occupied seat swaps the guests. Select a seated guest and choose
+            <strong>Unassign selected guest</strong> to return them to the list.</p>
+        <p class="text-muted">This is one shared chart for both of you. Save your changes, and load
+            the latest chart before starting another editing session. The list includes all imported
+            guests, not just confirmed attendees.</p>
+        <noscript><div class="alert alert-warning">Enable JavaScript to edit the seating chart.</div></noscript>
+        <div class="seating-toolbar rounded p-3 mb-4">
+            <div class="d-flex flex-wrap gap-2">
+                <button id="save-chart" type="button" class="btn btn-primary" disabled>Save chart</button>
+                <button id="reload-chart" type="button" class="btn btn-outline-primary">Load latest chart</button>
+                <button id="unassign-guest" type="button" class="btn btn-outline-secondary" disabled>
+                    Unassign selected guest
+                </button>
+            </div>
+            <p id="chart-status" class="mb-0 mt-2" role="status" aria-live="polite"></p>
+            <p id="chart-error" class="alert alert-danger mb-0 mt-2" role="alert" hidden></p>
+            <p id="selection-status" class="small mb-0 mt-2" aria-live="polite">No guest selected.</p>
+        </div>
+        <div class="row g-4">
+            <aside class="col-12 col-lg-3">
+                <div class="card">
+                    <div class="card-body" id="unassigned-zone">
+                        <h2 class="h5 serif-font">Unassigned guests (<span id="unassigned-count">0</span>)</h2>
+                        <label for="guest-search" class="form-label">Search unassigned names</label>
+                        <input id="guest-search" type="search" class="form-control mb-3" autocomplete="off">
+                        <p class="small text-muted">Drop a seated guest here to unassign them.</p>
+                        <div id="guest-list" class="guest-list" aria-label="Unassigned guests"></div>
+                    </div>
+                </div>
+            </aside>
+            <div class="col-12 col-lg-9">
+                <p id="seated-count" class="fw-bold" aria-live="polite"></p>
+                <div id="seating-tables" class="row g-4"></div>
+            </div>
+        </div>
+        <script id="seating-data" type="application/json">{{ seating_data|tojson }}</script>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+{% if not error %}
+<script src="{{ url_for('static', filename='js/seating_admin.js') }}"></script>
+{% endif %}
+{% endblock %}

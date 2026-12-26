@@ -1,0 +1,369 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.42.1.51946",
+      "templateHash": "10006162779052926012"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": {
+        "description": "Azure region for all resources"
+      }
+    },
+    "baseName": {
+      "type": "string",
+      "defaultValue": "menkevaccawedding",
+      "metadata": {
+        "description": "Base name for all resources"
+      }
+    },
+    "appServiceSku": {
+      "type": "string",
+      "defaultValue": "B1",
+      "allowedValues": [
+        "F1",
+        "B1",
+        "B2",
+        "S1"
+      ],
+      "metadata": {
+        "description": "App Service Plan SKU"
+      }
+    },
+    "cosmosFreeTier": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Cosmos DB free tier (limited to 1 per subscription)"
+      }
+    },
+    "openAiDeploymentName": {
+      "type": "string",
+      "defaultValue": "gpt-4o-mini",
+      "metadata": {
+        "description": "Azure OpenAI model deployment name"
+      }
+    },
+    "customDomainName": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Custom domain name (requires DNS CNAME/A record pointing to the App Service). Leave empty to skip."
+      }
+    },
+    "storageAccountName": {
+      "type": "string",
+      "defaultValue": "[format('st{0}', replace(parameters('baseName'), '-', ''))]",
+      "metadata": {
+        "description": "Storage account name for registry images (must be globally unique, 3-24 lowercase letters/numbers)"
+      }
+    }
+  },
+  "variables": {
+    "cognitiveServicesOpenAIUserRoleId": "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd",
+    "storageBlobDataContributorRoleId": "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2023-01-01",
+      "name": "[format('plan-{0}', parameters('baseName'))]",
+      "location": "[parameters('location')]",
+      "kind": "linux",
+      "sku": {
+        "name": "[parameters('appServiceSku')]"
+      },
+      "properties": {
+        "reserved": true
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-01-01",
+      "name": "[parameters('baseName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', format('plan-{0}', parameters('baseName')))]",
+        "siteConfig": {
+          "linuxFxVersion": "PYTHON|3.11",
+          "appCommandLine": "gunicorn --bind=0.0.0.0 --timeout 600 startup:app",
+          "appSettings": [
+            {
+              "name": "SECRET_KEY",
+              "value": "[uniqueString(resourceGroup().id, parameters('baseName'))]"
+            },
+            {
+              "name": "FLASK_ENV",
+              "value": "production"
+            },
+            {
+              "name": "COSMOS_ENDPOINT",
+              "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', format('cosmos-{0}', parameters('baseName'))), '2023-11-15').documentEndpoint]"
+            },
+            {
+              "name": "COSMOS_KEY",
+              "value": "[listKeys(resourceId('Microsoft.DocumentDB/databaseAccounts', format('cosmos-{0}', parameters('baseName'))), '2023-11-15').primaryMasterKey]"
+            },
+            {
+              "name": "COSMOS_DATABASE",
+              "value": "wedding"
+            },
+            {
+              "name": "COSMOS_CONTAINER",
+              "value": "registry"
+            },
+            {
+              "name": "AZURE_OPENAI_ENDPOINT",
+              "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName'))), '2024-04-01-preview').endpoint]"
+            },
+            {
+              "name": "AZURE_OPENAI_DEPLOYMENT",
+              "value": "[parameters('openAiDeploymentName')]"
+            },
+            {
+              "name": "BLOB_CONNECTION_STRING",
+              "value": "[format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', parameters('storageAccountName'), listKeys(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), '2023-01-01').keys[0].value, environment().suffixes.storage)]"
+            },
+            {
+              "name": "BLOB_CONTAINER_NAME",
+              "value": "registry-images"
+            }
+          ]
+        },
+        "httpsOnly": true
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms', format('plan-{0}', parameters('baseName')))]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', format('cosmos-{0}', parameters('baseName')))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName')))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName')))]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName'))), resourceId('Microsoft.Web/sites', parameters('baseName')), variables('cognitiveServicesOpenAIUserRoleId'))]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.Web/sites', parameters('baseName')), '2023-01-01', 'full').identity.principalId]",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('cognitiveServicesOpenAIUserRoleId'))]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName')))]",
+        "[resourceId('Microsoft.Web/sites', parameters('baseName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "apiVersion": "2023-11-15",
+      "name": "[format('cosmos-{0}', parameters('baseName'))]",
+      "location": "[parameters('location')]",
+      "kind": "GlobalDocumentDB",
+      "properties": {
+        "databaseAccountOfferType": "Standard",
+        "enableFreeTier": "[parameters('cosmosFreeTier')]",
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session"
+        },
+        "locations": [
+          {
+            "locationName": "[parameters('location')]",
+            "failoverPriority": 0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
+      "apiVersion": "2023-11-15",
+      "name": "[format('{0}/{1}', format('cosmos-{0}', parameters('baseName')), 'wedding')]",
+      "properties": {
+        "resource": {
+          "id": "wedding"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', format('cosmos-{0}', parameters('baseName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2023-11-15",
+      "name": "[format('{0}/{1}/{2}', format('cosmos-{0}', parameters('baseName')), 'wedding', 'registry')]",
+      "properties": {
+        "resource": {
+          "id": "registry",
+          "partitionKey": {
+            "paths": [
+              "/id"
+            ],
+            "kind": "Hash"
+          }
+        },
+        "options": {
+          "throughput": 400
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', format('cosmos-{0}', parameters('baseName')), 'wedding')]"
+      ]
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2024-04-01-preview",
+      "name": "[format('oai-{0}', parameters('baseName'))]",
+      "location": "[parameters('location')]",
+      "kind": "OpenAI",
+      "sku": {
+        "name": "S0"
+      },
+      "properties": {
+        "publicNetworkAccess": "Enabled",
+        "customSubDomainName": "[format('oai-{0}', parameters('baseName'))]",
+        "disableLocalAuth": true
+      }
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts/deployments",
+      "apiVersion": "2024-04-01-preview",
+      "name": "[format('{0}/{1}', format('oai-{0}', parameters('baseName')), parameters('openAiDeploymentName'))]",
+      "sku": {
+        "name": "Standard",
+        "capacity": 10
+      },
+      "properties": {
+        "model": {
+          "format": "OpenAI",
+          "name": "gpt-4.1-mini",
+          "version": "2025-04-14"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "[parameters('storageAccountName')]",
+      "location": "[parameters('location')]",
+      "kind": "StorageV2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "properties": {
+        "allowBlobPublicAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices",
+      "apiVersion": "2023-01-01",
+      "name": "[format('{0}/{1}', parameters('storageAccountName'), 'default')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-01-01",
+      "name": "[format('{0}/{1}/{2}', parameters('storageAccountName'), 'default', 'registry-images')]",
+      "properties": {
+        "publicAccess": "None"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', parameters('storageAccountName'), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.Web/sites', parameters('baseName')), variables('storageBlobDataContributorRoleId'))]",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.Web/sites', parameters('baseName')), '2023-01-01', 'full').identity.principalId]",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('storageBlobDataContributorRoleId'))]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+        "[resourceId('Microsoft.Web/sites', parameters('baseName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Communication/communicationServices",
+      "apiVersion": "2023-04-01",
+      "name": "[format('comm-{0}', parameters('baseName'))]",
+      "location": "global",
+      "properties": {
+        "dataLocation": "United States"
+      }
+    },
+    {
+      "condition": "[not(empty(parameters('customDomainName')))]",
+      "type": "Microsoft.Web/sites/hostNameBindings",
+      "apiVersion": "2023-01-01",
+      "name": "[format('{0}/{1}', parameters('baseName'), if(not(empty(parameters('customDomainName'))), parameters('customDomainName'), 'placeholder'))]",
+      "properties": {},
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites', parameters('baseName'))]"
+      ]
+    },
+    {
+      "condition": "[not(empty(parameters('customDomainName')))]",
+      "type": "Microsoft.Web/certificates",
+      "apiVersion": "2023-01-01",
+      "name": "[format('{0}-{1}', parameters('baseName'), if(not(empty(parameters('customDomainName'))), replace(parameters('customDomainName'), '.', '-'), 'nocert'))]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', format('plan-{0}', parameters('baseName')))]",
+        "canonicalName": "[if(not(empty(parameters('customDomainName'))), parameters('customDomainName'), '')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms', format('plan-{0}', parameters('baseName')))]",
+        "[resourceId('Microsoft.Web/sites/hostNameBindings', parameters('baseName'), if(not(empty(parameters('customDomainName'))), parameters('customDomainName'), 'placeholder'))]"
+      ]
+    }
+  ],
+  "outputs": {
+    "webAppUrl": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.Web/sites', parameters('baseName')), '2023-01-01').defaultHostName)]"
+    },
+    "cosmosEndpoint": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', format('cosmos-{0}', parameters('baseName'))), '2023-11-15').documentEndpoint]"
+    },
+    "openAiEndpoint": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', format('oai-{0}', parameters('baseName'))), '2024-04-01-preview').endpoint]"
+    },
+    "commServicesName": {
+      "type": "string",
+      "value": "[format('comm-{0}', parameters('baseName'))]"
+    },
+    "storageAccountName": {
+      "type": "string",
+      "value": "[parameters('storageAccountName')]"
+    },
+    "certThumbprint": {
+      "type": "string",
+      "value": "[if(not(empty(parameters('customDomainName'))), reference(resourceId('Microsoft.Web/certificates', format('{0}-{1}', parameters('baseName'), if(not(empty(parameters('customDomainName'))), replace(parameters('customDomainName'), '.', '-'), 'nocert'))), '2023-01-01').thumbprint, '')]"
+    },
+    "sslBindCommand": {
+      "type": "string",
+      "value": "[if(not(empty(parameters('customDomainName'))), format('az webapp config ssl bind --certificate-thumbprint {0} --ssl-type SNI -n {1} -g <resource-group>', reference(resourceId('Microsoft.Web/certificates', format('{0}-{1}', parameters('baseName'), if(not(empty(parameters('customDomainName'))), replace(parameters('customDomainName'), '.', '-'), 'nocert'))), '2023-01-01').thumbprint, parameters('baseName')), 'No custom domain configured')]"
+    }
+  }
+}

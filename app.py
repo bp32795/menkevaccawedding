@@ -17,10 +17,11 @@ import secrets
 from bs4 import BeautifulSoup
 import json
 import logging
+import unicodedata
 import uuid
 from dotenv import load_dotenv
-
 from rsvp_tracking import build_household_tracking, query_household_documents
+
 # Try to import Azure Communication Services (optional)
 try:
     from azure.communication.email import EmailClient
@@ -31,6 +32,7 @@ except ImportError:
 
 # Try to import Azure Cosmos DB
 try:
+    from azure.core import MatchConditions
     from azure.cosmos import CosmosClient, PartitionKey, exceptions as cosmos_exceptions
     COSMOS_AVAILABLE = True
 except ImportError:
@@ -66,8 +68,8 @@ load_dotenv()
 # Initialize Flask app
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
-
 app.config['RSVP_ADMIN_PASSWORD'] = os.environ.get('RSVP_ADMIN_PASSWORD', '')
+
 # Determine if we should use local SMTP server
 use_local_smtp = (
     os.environ.get('FLASK_ENV') == 'development' and 
@@ -485,16 +487,18 @@ def rsvp():
 @app.after_request
 def protect_rsvp_admin_response(response):
     """Prevent caching, indexing, and referrer leaks for the private RSVP page."""
-    if request.endpoint == 'rsvp_admin':
+    if request.endpoint in {'rsvp_admin', 'rsvp_seating'}:
         response.headers['Cache-Control'] = 'no-store, private'
         response.headers['X-Robots-Tag'] = 'noindex, nofollow'
         response.headers['Referrer-Policy'] = 'no-referrer'
     return response
 
 
-@app.route('/rsvp/admin', methods=['GET', 'POST'])
-def rsvp_admin():
-    """Show private tracking and save CSRF-protected household matches and declines."""
+@app.before_request
+def authenticate_rsvp_admin():
+    """Require the same private credentials for RSVP tracking and seating edits."""
+    if request.endpoint not in {'rsvp_admin', 'rsvp_seating'}:
+        return None
     password = app.config['RSVP_ADMIN_PASSWORD']
     if not password:
         app.logger.error('RSVP_ADMIN_PASSWORD is not configured; RSVP overview is disabled')
@@ -513,6 +517,10 @@ def rsvp_admin():
             {'WWW-Authenticate': 'Basic realm="RSVP overview", charset="UTF-8"'}
         )
 
+
+@app.route('/rsvp/admin', methods=['GET', 'POST'])
+def rsvp_admin():
+    """Show private tracking and save CSRF-protected household matches and declines."""
     if request.method == 'POST':
         csrf_token = session.get('rsvp_admin_csrf', '')
         submitted_token = request.form.get('csrf_token', '')
@@ -581,6 +589,9 @@ def rsvp_admin():
     if 'rsvp_admin_csrf' not in session:
         session['rsvp_admin_csrf'] = secrets.token_urlsafe(32)
     tracking = build_household_tracking(households, responses, overrides)
+    confirmed_responses = [
+        response for response in responses if response['attending'] == 'yes'
+    ]
     attending_guests = sum(
         response['party_size'] for response in responses if response['attending'] == 'yes'
     )
@@ -591,11 +602,115 @@ def rsvp_admin():
         if households else None
     )
     return render_template(
-        'rsvp_admin.html', responses=responses, tracking=tracking,
+        'rsvp_admin.html', responses=responses, confirmed_responses=confirmed_responses,
+        tracking=tracking,
         attending_guests=attending_guests, outstanding_guests=outstanding_guests,
         invited_guests=invited_guests,
         csrf_token=session['rsvp_admin_csrf']
     )
+
+
+@app.route('/rsvp/admin/seating', methods=['GET', 'POST'])
+def rsvp_seating():
+    """Read or conditionally save the couple's single shared 96-seat chart."""
+    def chart_error(message, status):
+        """Report failures as JSON for saves and as a visible alert for page loads."""
+        if request.method == 'POST':
+            return jsonify({'error': message}), status
+        return render_template('seating_admin.html', error=message), status
+
+    data = None
+    if request.method == 'POST':
+        data = request.get_json(silent=True)
+        csrf_token = session.get('rsvp_admin_csrf', '')
+        submitted_token = data.get('csrf_token') if isinstance(data, dict) else None
+        if (not csrf_token or not isinstance(submitted_token, str) or
+                not hmac.compare_digest(
+                    csrf_token.encode('utf-8'), submitted_token.encode('utf-8'))):
+            app.logger.warning('Rejected seating chart save with invalid CSRF token')
+            return chart_error('Your session has expired. Reload the page and try again.', 400)
+        if 'version' not in data:
+            app.logger.warning('Rejected seating chart save without a version')
+            return chart_error('The chart version is missing. Reload the page and try again.', 400)
+
+    container = get_response_container()
+    if container is None:
+        app.logger.error('Seating chart could not connect to the response database')
+        return chart_error('The seating chart database is currently unavailable.', 503)
+
+    chart_id = 'wedding-seating-chart'
+    try:
+        households = list(container.query_items(
+            query='SELECT c.id, c.names FROM c WHERE c.document_type = @document_type',
+            parameters=[{'name': '@document_type', 'value': 'guest_household'}],
+            enable_cross_partition_query=True
+        ))
+        guests = {
+            f'{household["id"]}:{index}': name
+            for household in households
+            for index, name in enumerate(household['names'])
+        }
+        try:
+            chart = container.read_item(item=chart_id, partition_key=chart_id)
+        except cosmos_exceptions.CosmosResourceNotFoundError:
+            chart = {'assignments': {}, 'guest_names': {}, '_etag': None}
+        # Keep seated names visible even if their imported household is later removed.
+        for guest_id in chart['assignments'].values():
+            if guest_id not in guests:
+                guests[guest_id] = chart['guest_names'][guest_id]
+
+        if request.method == 'POST':
+            if data['version'] != chart['_etag']:
+                app.logger.warning('Rejected stale seating chart save')
+                return chart_error(
+                    'The shared chart has changed. Load the latest chart before editing again.',
+                    409
+                )
+            assignments = data.get('assignments')
+            valid_seats = {str(number) for number in range(1, 97)}
+            if (not isinstance(assignments, dict) or
+                    any(seat not in valid_seats
+                        or not isinstance(guest_id, str) or guest_id not in guests
+                        for seat, guest_id in assignments.items()) or
+                    len(set(assignments.values())) != len(assignments)):
+                app.logger.warning('Rejected invalid seating chart assignments')
+                return chart_error('Choose each guest at most once in seats 1 through 96.', 400)
+            document = {
+                'id': chart_id,
+                'document_type': 'seating_chart',
+                'assignments': assignments,
+                'guest_names': {
+                    guest_id: guests[guest_id] for guest_id in assignments.values()
+                },
+                'updated_at': datetime.now(timezone.utc).isoformat()
+            }
+            if chart['_etag'] is None:
+                saved = container.create_item(body=document)
+            else:
+                saved = container.replace_item(
+                    item=chart_id, body=document, etag=chart['_etag'],
+                    match_condition=MatchConditions.IfNotModified
+                )
+            return jsonify({'version': saved['_etag'], 'updated_at': saved['updated_at']})
+    except (cosmos_exceptions.CosmosResourceExistsError,
+            cosmos_exceptions.CosmosAccessConditionFailedError):
+        app.logger.warning('Concurrent seating chart save rejected by the database')
+        return chart_error(
+            'The shared chart has changed. Load the latest chart before editing again.', 409
+        )
+    except cosmos_exceptions.CosmosHttpResponseError:
+        app.logger.exception('Seating chart database operation failed')
+        return chart_error('The seating chart could not be loaded or saved. Please try again.', 503)
+
+    if 'rsvp_admin_csrf' not in session:
+        session['rsvp_admin_csrf'] = secrets.token_urlsafe(32)
+    return render_template('seating_admin.html', seating_data={
+        'guests': guests,
+        'assignments': chart['assignments'],
+        'version': chart['_etag'],
+        'updated_at': chart.get('updated_at'),
+        'csrf_token': session['rsvp_admin_csrf']
+    })
 
 
 @app.route('/rsvp/edit/<token>')
@@ -1023,9 +1138,20 @@ def get_notification_recipients():
     return list(dict.fromkeys(recipient for recipient in recipients if recipient))
 
 
+def sanitize_email_subject(subject):
+    """Return a single-line email subject without control characters."""
+    printable_subject = ''.join(
+        ' ' if unicodedata.category(character).startswith('C') else character
+        for character in str(subject)
+    )
+    sanitized_subject = ' '.join(printable_subject.split())
+    return sanitized_subject[:200] or 'Wedding website notification'
+
+
 def send_couple_notification(subject, body):
     """Send a form notification to both members of the couple."""
     recipients = get_notification_recipients()
+    subject = sanitize_email_subject(subject)
     if os.environ.get('AZURE_COMMUNICATION_CONNECTION_STRING'):
         if send_email_via_azure(recipients, subject, body):
             return True
@@ -1184,7 +1310,8 @@ def send_registry_notification_email(data):
     Send registry purchase notification - tries Azure first, then SMTP fallback
     """
     to_email = os.environ.get('EMAIL_TO_ADDRESS', 'bp32795@gmail.com')
-    subject = f"Registry Item Purchased: {data['item_title']}"
+    subject = sanitize_email_subject(
+        f"Registry Item Purchased: {data['item_title']}")
     
     app.logger.info(f"📧 Preparing email notification:")
     app.logger.info(f"   To: {to_email}")
