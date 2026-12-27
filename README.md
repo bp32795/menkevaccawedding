@@ -172,7 +172,8 @@ need review. Each person has a distinct identifier, even when names repeat. Impo
 guest list first if the list is empty.
 
 Drag names into seats, or select a name and then select a seat (also works with touch
-and keyboard). Moving between occupied seats swaps the guests; moving an unassigned
+and keyboard). While dragging, hold near the top or bottom edge of the browser window
+to scroll to another table. Moving between occupied seats swaps the guests; moving an unassigned
 guest onto an occupied seat returns the previous guest to the unassigned list.
 Drag seated guests back to the unassigned list or use **Unassign selected guest**.
 Search filters only the unassigned list.

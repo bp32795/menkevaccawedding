@@ -15,6 +15,50 @@
     let dirty = false;
     let saving = false;
     let conflict = false;
+    let draggingGuest = false;
+    let scrollFrame = 0;
+    let scrollSpeed = 0;
+
+    function scrollDuringDrag() {
+        window.scrollBy({top: scrollSpeed, behavior: 'instant'});
+        scrollFrame = window.requestAnimationFrame(scrollDuringDrag);
+    }
+
+    function stopDragScroll() {
+        window.cancelAnimationFrame(scrollFrame);
+        scrollFrame = 0;
+    }
+
+    function endGuestDrag() {
+        draggingGuest = false;
+        stopDragScroll();
+    }
+
+    document.addEventListener('dragover', event => {
+        if (!draggingGuest || saving) return;
+        const edge = Math.min(100, window.innerHeight / 4);
+        const distanceFromBottom = window.innerHeight - event.clientY;
+        scrollSpeed = event.clientY < edge
+            ? -Math.ceil(16 * (1 - event.clientY / edge))
+            : distanceFromBottom < edge
+                ? Math.ceil(16 * (1 - distanceFromBottom / edge))
+                : 0;
+        if (!scrollSpeed) {
+            stopDragScroll();
+        } else if (!scrollFrame) {
+            scrollFrame = window.requestAnimationFrame(scrollDuringDrag);
+        }
+    });
+    document.addEventListener('dragleave', event => {
+        if (!event.relatedTarget && (
+            event.clientX <= 0 || event.clientX >= window.innerWidth ||
+            event.clientY <= 0 || event.clientY >= window.innerHeight
+        )) {
+            stopDragScroll();
+        }
+    });
+    document.addEventListener('drop', endGuestDrag, true);
+    window.addEventListener('blur', endGuestDrag);
 
     function savedStatus() {
         return data.updated_at
@@ -65,7 +109,9 @@
             }
             event.dataTransfer.setData('text/plain', guestId);
             event.dataTransfer.effectAllowed = 'move';
+            draggingGuest = true;
         });
+        button.addEventListener('dragend', endGuestDrag);
     }
 
     function renderGuestList() {
