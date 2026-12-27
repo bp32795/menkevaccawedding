@@ -34,12 +34,12 @@
         <table>
             <caption>{{ table.label }} seat assignments</caption>
             <tbody>
-                {% for index in range(8) %}
+                {% for pair in table.seats|batch(2) %}
                 <tr>
-                    <th scope="row">Seat {{ table.seats[index].number }}</th>
-                    <td>{{ table.seats[index].name or 'Empty' }}</td>
-                    <th scope="row">Seat {{ table.seats[index + 8].number }}</th>
-                    <td>{{ table.seats[index + 8].name or 'Empty' }}</td>
+                    {% for seat in pair %}
+                    <th scope="row">Seat {{ seat.number }}</th>
+                    <td>{{ seat.name or 'Empty' }}</td>
+                    {% endfor %}
                 </tr>
                 {% endfor %}
             </tbody>

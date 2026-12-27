@@ -199,8 +199,9 @@ chart. That update is version-checked to avoid overwriting concurrent edits.
 Use **Rename** next to a table to give it a custom name, or clear the name to restore
 its number. Table names are saved with each layout and appear on its printout.
 Each table shows its filled-chair count in the center. Choose **Print saved chart / PDF**
-to open a printable copy of the open chart's saved layout; use your browser's print
-dialog to print it or save it as a PDF. Unsaved changes are not included.
+to open a printable copy of the open chart's saved layout. Each row shows two
+consecutive seats (1 and 2, 3 and 4, and so on). Use your browser's print dialog to print
+or save as PDF. Unsaved changes are not included.
 
 ### Built-in Email Server 🎯
 

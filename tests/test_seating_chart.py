@@ -429,11 +429,19 @@ class SeatingChartTestCase(unittest.TestCase):
         soup = BeautifulSoup(response.data, 'html.parser')
         tables = soup.select('[data-print-table]')
         self.assertEqual(len(tables), 6)
+        expected_rows = [[f'Seat {seat}', f'Seat {seat + 1}'] for seat in range(1, 17, 2)]
+        for table in tables:
+            self.assertEqual(
+                [[cell.get_text(strip=True) for cell in row.select('th')]
+                 for row in table.select('tbody tr')],
+                expected_rows
+            )
         self.assertIn('1 / 16', tables[0].get_text(' ', strip=True))
-        self.assertIn('Taylor Smith', tables[0].get_text())
+        self.assertEqual(tables[0].select_one('tbody tr').td.get_text(strip=True), 'Taylor Smith')
         self.assertIn('0 / 16', tables[1].get_text(' ', strip=True))
         self.assertIn('1 / 16', tables[5].get_text(' ', strip=True))
-        self.assertIn('Jordan Smith', tables[5].get_text())
+        self.assertEqual(tables[5].select('tbody tr:last-child td')[1].get_text(strip=True),
+                         'Jordan Smith')
         self.assertNotIn('Unassigned Guest', soup.get_text())
         self.assertEqual(self.client.get('/rsvp/admin/seating?print=1').status_code, 401)
 
