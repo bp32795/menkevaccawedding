@@ -198,6 +198,50 @@ class SeatingChartTestCase(unittest.TestCase):
         )
         self.assertEqual(missing.status_code, 404)
 
+    def test_table_names_are_saved_per_layout_and_printed_after_rsvp_cleanup(self):
+        """Preserve custom names through seat cleanup and keep layouts independent."""
+        default = self.load_chart()
+        self.assertEqual(default['table_names'], {})
+        saved = self.save_chart(
+            default, {'1': 'household-one:0'}, name='Family',
+            table_names={'1': '  Family & friends  ', '6': 'Wedding Party'}
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(self.load_chart()['table_names'], {})
+        self.responses.clear()
+        self.overrides.clear()
+        printed = self.partner.get(
+            '/rsvp/admin/seating', auth=self.auth,
+            query_string={'name': 'Family', 'print': 1}
+        )
+        self.assertEqual(printed.status_code, 200)
+        tables = BeautifulSoup(printed.data, 'html.parser').select('[data-print-table]')
+        self.assertIn('Family & friends', tables[0].h2.get_text())
+        self.assertIn('Table 2', tables[1].h2.get_text())
+        self.assertIn('Wedding Party', tables[5].caption.get_text())
+        loaded = self.load_chart(self.partner, name='Family')
+        self.assertEqual(loaded['assignments'], {})
+        self.assertEqual(loaded['table_names'], {'1': 'Family & friends', '6': 'Wedding Party'})
+        self.assertEqual(
+            self.save_chart(loaded, {}, self.partner, name='Family').status_code, 200
+        )
+        loaded = self.load_chart(name='Family')
+        self.assertIn('1', loaded['table_names'])
+        self.assertEqual(
+            self.save_chart(loaded, {}, name='Family', table_names={'6': 'Wedding Party'})
+            .status_code, 200
+        )
+        self.assertEqual(self.load_chart(name='Family')['table_names'], {'6': 'Wedding Party'})
+
+    def test_invalid_table_names_do_not_save(self):
+        """Reject unknown tables, non-text labels, and unprintable or oversized names."""
+        data = self.load_chart()
+        for names in ([], {'7': 'Outside'}, {'1': 12}, {'1': '  '},
+                      {'2': 'Line\nbreak'}, {'6': 'a' * 61}):
+            with self.subTest(names=names):
+                self.assertEqual(self.save_chart(data, {}, table_names=names).status_code, 400)
+        self.container.create_item.assert_not_called()
+
     def test_stale_saves_and_creation_races_do_not_overwrite(self):
         """Conflicts retain the first writer's seats, including atomic write races."""
         first = self.load_chart()

@@ -30,9 +30,9 @@
     </div>
     {% for table in tables %}
     <section class="print-table" data-print-table>
-        <h2>Table {{ table.number }} &mdash; {{ table.occupied }} / 16 chairs filled</h2>
+        <h2>{{ table.label }} &mdash; {{ table.occupied }} / 16 chairs filled</h2>
         <table>
-            <caption>Table {{ table.number }} seat assignments</caption>
+            <caption>{{ table.label }} seat assignments</caption>
             <tbody>
                 {% for index in range(8) %}
                 <tr>

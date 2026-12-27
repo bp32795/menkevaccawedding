@@ -5,6 +5,9 @@
     const assignments = {...data.assignments};
     const guests = data.guests;
     const manualGuests = data.manual_guests;
+    const tableNames = data.table_names;
+    const renameDialog = document.getElementById('rename-table-dialog');
+    const tableNameInput = document.getElementById('table-name');
     const defaultName = data.saved_charts[0].name;
     const savedCharts = new Map(data.saved_charts.map(chart => [chart.name, chart.version]));
     const saveButton = document.getElementById('save-chart');
@@ -33,6 +36,7 @@
     let scrollFrame = 0;
     let scrollSpeed = 0;
     let pickerSeat = null;
+    let renamedTable = null;
 
     function scrollDuringDrag() {
         window.scrollBy({top: scrollSpeed, behavior: 'instant'});
@@ -137,9 +141,21 @@
         markChartEdited();
     }
 
+    function tableLabel(table) {
+        return tableNames[table] || `Table ${table}`;
+    }
+
     function seatLabel(seat) {
         const index = Number(seat) - 1;
-        return `Table ${Math.floor(index / 16) + 1}, Seat ${index % 16 + 1}`;
+        return `${tableLabel(Math.floor(index / 16) + 1)}, Seat ${index % 16 + 1}`;
+    }
+
+    function openTableRename(table) {
+        renamedTable = table;
+        document.getElementById('rename-table-title').textContent = `Rename Table ${table}`;
+        tableNameInput.value = tableNames[table] || '';
+        renameDialog.showModal();
+        tableNameInput.select();
     }
 
     function applyPickedGuest(guestId) {
@@ -241,7 +257,20 @@
             const body = document.createElement('div');
             body.className = 'card-body';
             const heading = document.createElement('h2');
-            heading.className = 'h4 serif-font';
+            heading.className = 'h4 serif-font table-heading mb-0';
+            const label = tableLabel(table);
+            heading.textContent = label;
+            const renameButton = document.createElement('button');
+            renameButton.type = 'button';
+            renameButton.className = 'btn btn-sm btn-outline-secondary flex-shrink-0';
+            renameButton.textContent = 'Rename';
+            renameButton.setAttribute('aria-label', `Rename Table ${table}`);
+            renameButton.dataset.renameTable = table;
+            renameButton.disabled = saving;
+            renameButton.addEventListener('click', () => openTableRename(table));
+            const header = document.createElement('div');
+            header.className = 'd-flex align-items-center justify-content-between gap-2 mb-2';
+            header.append(heading, renameButton);
             let occupied = 0;
             const grid = document.createElement('div');
             grid.className = 'seat-grid';
@@ -257,7 +286,7 @@
                 button.dataset.seat = seat;
                 button.className = `btn seat-button ${guestId ? 'btn-outline-primary' : 'btn-outline-secondary'}`;
                 button.textContent = `Seat ${localSeat}: ${guestId ? guests[guestId] : 'Empty'}`;
-                button.setAttribute('aria-label', `Table ${table}, ${button.textContent}`);
+                button.setAttribute('aria-label', `${label}, ${button.textContent}`);
                 button.disabled = saving;
                 if (guestId) configureGuest(button, guestId);
                 button.addEventListener('click', () => {
@@ -282,10 +311,9 @@
                 });
                 grid.append(button);
             }
-            heading.textContent = `Table ${table}`;
             occupancy.textContent = `${occupied} / 16 chairs filled`;
-            occupancy.setAttribute('aria-label', `Table ${table}: ${occupied} of 16 chairs filled`);
-            body.append(heading, grid);
+            occupancy.setAttribute('aria-label', `${label}: ${occupied} of 16 chairs filled`);
+            body.append(header, grid);
             card.append(body);
             column.append(card);
             tables.append(column);
@@ -300,6 +328,17 @@
         renderGuestList();
     }
 
+    document.getElementById('cancel-rename-table').addEventListener('click', () => renameDialog.close());
+    document.getElementById('rename-table-form').addEventListener('submit', event => {
+        event.preventDefault();
+        const name = tableNameInput.value.trim();
+        renameDialog.close();
+        if (name === (tableNames[renamedTable] || '')) return;
+        if (name) tableNames[renamedTable] = name;
+        else delete tableNames[renamedTable];
+        markChartEdited();
+        tables.querySelector(`[data-rename-table="${renamedTable}"]`).focus();
+    });
     addGuestButton.addEventListener('click', () => openGuestPicker());
     pickerName.addEventListener('input', renderSuggestions);
     pickerName.addEventListener('keydown', event => {
@@ -356,7 +395,8 @@
                     name,
                     version,
                     assignments,
-                    manual_guests: manualGuests
+                    manual_guests: manualGuests,
+                    table_names: tableNames
                 })
             });
             result = await response.json();

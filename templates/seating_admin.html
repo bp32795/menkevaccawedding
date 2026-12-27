@@ -12,9 +12,12 @@
     .guest-button { display: block; width: 100%; margin-bottom: .5rem; }
     .seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
     .table-occupancy { grid-column: 1 / -1; text-align: center; font-weight: 600; padding: .5rem; }
-    #guest-picker, #save-as-dialog { width: min(30rem, 90vw); }
+    #guest-picker, #save-as-dialog, #rename-table-dialog { width: min(30rem, 90vw); }
     #guest-suggestions { max-height: 35vh; overflow-y: auto; }
-    #guest-picker::backdrop, #save-as-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+    #guest-picker::backdrop, #save-as-dialog::backdrop, #rename-table-dialog::backdrop {
+        background: rgb(0 0 0 / 50%);
+    }
+    .table-heading { overflow-wrap: anywhere; min-width: 0; }
     .seat-button { min-height: 64px; white-space: normal; scroll-margin-top: 16rem; }
     .seating-selected { outline: 3px solid var(--primary-color); outline-offset: 2px; }
     [draggable="true"] { cursor: grab; }
@@ -91,6 +94,17 @@
                 <div id="seating-tables" class="row g-4"></div>
             </div>
         </div>
+        <dialog id="rename-table-dialog" class="rounded border-0 p-4" aria-labelledby="rename-table-title">
+            <h2 id="rename-table-title" class="h4 serif-font">Rename table</h2>
+            <form id="rename-table-form">
+                <label for="table-name" class="form-label">Table name</label>
+                <input id="table-name" class="form-control mb-2" type="text"
+                       maxlength="60" aria-describedby="table-name-help" autofocus>
+                <p id="table-name-help" class="small text-muted">Leave blank to use the table number.</p>
+                <button type="submit" class="btn btn-primary">Apply name</button>
+                <button id="cancel-rename-table" type="button" class="btn btn-outline-secondary">Cancel</button>
+            </form>
+        </dialog>
         <dialog id="save-as-dialog" class="rounded border-0 p-4" aria-labelledby="save-as-title">
             <h2 id="save-as-title" class="h4 serif-font">Save chart as</h2>
             <form id="save-as-form">
@@ -124,6 +138,6 @@
 
 {% block extra_js %}
 {% if not error %}
-<script src="{{ url_for('static', filename='js/seating_admin.js', v='named-charts') }}"></script>
+<script src="{{ url_for('static', filename='js/seating_admin.js', v='table-names') }}"></script>
 {% endif %}
 {% endblock %}

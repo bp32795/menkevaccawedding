@@ -697,6 +697,7 @@ def rsvp_seating():
         ))
         guests = get_confirmed_seating_guests(households, responses, overrides)
         manual_guests = chart.get('manual_guests', {})
+        table_names = chart.get('table_names', {})
 
         if request.method == 'POST':
             if data['version'] != chart['_etag']:
@@ -705,6 +706,14 @@ def rsvp_seating():
                     'That saved chart has changed. Load it again before overwriting.',
                     409
                 )
+            table_names = data.get('table_names', table_names)
+            if (not isinstance(table_names, dict) or
+                    any(table not in {'1', '2', '3', '4', '5', '6'} or
+                        not isinstance(label, str) or not 1 <= len(label.strip()) <= 60 or
+                        not label.isprintable() for table, label in table_names.items())):
+                app.logger.warning('Rejected invalid seating chart table names')
+                return chart_error('Use names of 1 to 60 printable characters for tables 1–6.', 400)
+            table_names = {table: label.strip() for table, label in table_names.items()}
             manual_guests = data.get('manual_guests', manual_guests)
             if (not isinstance(manual_guests, dict) or len(manual_guests) > 200 or
                     any(not re.fullmatch(r'manual:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',
@@ -732,6 +741,7 @@ def rsvp_seating():
                 **chart_header,
                 'assignments': assignments,
                 'manual_guests': manual_guests,
+                'table_names': table_names,
                 'guest_names': {
                     guest_id: guests[guest_id] for guest_id in assignments.values()
                 },
@@ -757,6 +767,7 @@ def rsvp_seating():
                 **chart_header,
                 'assignments': valid_assignments,
                 'manual_guests': manual_guests,
+                'table_names': table_names,
                 'guest_names': {
                     guest_id: guests[guest_id] for guest_id in valid_assignments.values()
                 },
@@ -815,7 +826,7 @@ def rsvp_seating():
                     'name': guests[guest_id] if guest_id else ''
                 })
             tables.append({
-                'number': table_number,
+                'label': table_names.get(str(table_number), f'Table {table_number}'),
                 'seats': seats,
                 'occupied': sum(bool(seat['name']) for seat in seats)
             })
@@ -826,6 +837,7 @@ def rsvp_seating():
     return render_template('seating_admin.html', seating_data={
         'guests': guests,
         'manual_guests': manual_guests,
+        'table_names': table_names,
         'assignments': chart['assignments'],
         'name': name,
         'saved_charts': saved_charts,

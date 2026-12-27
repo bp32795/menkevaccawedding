@@ -196,6 +196,8 @@ loading a chart discards them after confirmation. When a chart is opened,
 seats for guests who are no longer eligible are automatically removed from the saved
 chart. That update is version-checked to avoid overwriting concurrent edits.
 
+Use **Rename** next to a table to give it a custom name, or clear the name to restore
+its number. Table names are saved with each layout and appear on its printout.
 Each table shows its filled-chair count in the center. Choose **Print saved chart / PDF**
 to open a printable copy of the open chart's saved layout; use your browser's print
 dialog to print it or save it as a PDF. Unsaved changes are not included.
