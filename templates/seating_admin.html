@@ -12,9 +12,9 @@
     .guest-button { display: block; width: 100%; margin-bottom: .5rem; }
     .seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
     .table-occupancy { grid-column: 1 / -1; text-align: center; font-weight: 600; padding: .5rem; }
-    #guest-picker, #save-as-dialog, #rename-table-dialog { width: min(30rem, 90vw); }
+    .seating-dialog { width: min(30rem, 90vw); }
     #guest-suggestions { max-height: 35vh; overflow-y: auto; }
-    #guest-picker::backdrop, #save-as-dialog::backdrop, #rename-table-dialog::backdrop {
+    .seating-dialog::backdrop {
         background: rgb(0 0 0 / 50%);
     }
     .table-heading { overflow-wrap: anywhere; min-width: 0; }
@@ -64,6 +64,7 @@
             <div class="d-flex flex-wrap gap-2">
                 <button id="save-chart" type="button" class="btn btn-primary" disabled>Save chart</button>
                 <button id="save-as-chart" type="button" class="btn btn-outline-primary" disabled>Save as...</button>
+                <button id="swap-tables" type="button" class="btn btn-outline-primary" disabled>Swap tables</button>
                 <button id="add-guest" type="button" class="btn btn-outline-primary">Add write-in guest</button>
                 <a id="print-chart" href="{{ url_for('rsvp_seating', print=1, name=seating_data.name) }}"
                    target="_blank" rel="noopener"
@@ -94,7 +95,22 @@
                 <div id="seating-tables" class="row g-4"></div>
             </div>
         </div>
-        <dialog id="rename-table-dialog" class="rounded border-0 p-4" aria-labelledby="rename-table-title">
+        <dialog id="swap-table-dialog" class="seating-dialog rounded border-0 p-4"
+                aria-labelledby="swap-table-title" aria-describedby="swap-table-help">
+            <h2 id="swap-table-title" class="h4 serif-font">Swap tables</h2>
+            <p id="swap-table-help" class="small text-muted">
+                Guests and custom names move together. Seat numbers stay the same.
+            </p>
+            <form id="swap-table-form">
+                <label for="swap-from-table" class="form-label">First table</label>
+                <select id="swap-from-table" class="form-select mb-3" required autofocus></select>
+                <label for="swap-to-table" class="form-label">Second table</label>
+                <select id="swap-to-table" class="form-select mb-3" required></select>
+                <button type="submit" class="btn btn-primary">Swap selected tables</button>
+                <button id="cancel-swap-tables" type="button" class="btn btn-outline-secondary">Cancel</button>
+            </form>
+        </dialog>
+        <dialog id="rename-table-dialog" class="seating-dialog rounded border-0 p-4" aria-labelledby="rename-table-title">
             <h2 id="rename-table-title" class="h4 serif-font">Rename table</h2>
             <form id="rename-table-form">
                 <label for="table-name" class="form-label">Table name</label>
@@ -105,7 +121,7 @@
                 <button id="cancel-rename-table" type="button" class="btn btn-outline-secondary">Cancel</button>
             </form>
         </dialog>
-        <dialog id="save-as-dialog" class="rounded border-0 p-4" aria-labelledby="save-as-title">
+        <dialog id="save-as-dialog" class="seating-dialog rounded border-0 p-4" aria-labelledby="save-as-title">
             <h2 id="save-as-title" class="h4 serif-font">Save chart as</h2>
             <form id="save-as-form">
                 <label for="save-as-name" class="form-label">Chart name</label>
@@ -117,7 +133,7 @@
                 <button id="cancel-save-as" type="button" class="btn btn-outline-secondary">Cancel</button>
             </form>
         </dialog>
-        <dialog id="guest-picker" class="rounded border-0 p-4" aria-labelledby="guest-picker-title">
+        <dialog id="guest-picker" class="seating-dialog rounded border-0 p-4" aria-labelledby="guest-picker-title">
             <h2 id="guest-picker-title" class="h4 serif-font"></h2>
             <form id="guest-picker-form">
                 <label for="guest-picker-name" class="form-label">Guest name</label>
@@ -138,6 +154,6 @@
 
 {% block extra_js %}
 {% if not error %}
-<script src="{{ url_for('static', filename='js/seating_admin.js', v='table-names') }}"></script>
+<script src="{{ url_for('static', filename='js/seating_admin.js', v='swap-tables') }}"></script>
 {% endif %}
 {% endblock %}

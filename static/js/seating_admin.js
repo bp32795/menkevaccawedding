@@ -8,6 +8,10 @@
     const tableNames = data.table_names;
     const renameDialog = document.getElementById('rename-table-dialog');
     const tableNameInput = document.getElementById('table-name');
+    const swapButton = document.getElementById('swap-tables');
+    const swapDialog = document.getElementById('swap-table-dialog');
+    const swapFrom = document.getElementById('swap-from-table');
+    const swapTo = document.getElementById('swap-to-table');
     const defaultName = data.saved_charts[0].name;
     const savedCharts = new Map(data.saved_charts.map(chart => [chart.name, chart.version]));
     const saveButton = document.getElementById('save-chart');
@@ -143,6 +147,23 @@
 
     function tableLabel(table) {
         return tableNames[table] || `Table ${table}`;
+    }
+
+    function fillTableOptions(select, placeholder) {
+        select.replaceChildren(new Option(placeholder, ''));
+        for (let table = 1; table <= 6; table += 1) {
+            const label = tableNames[table] ? `Table ${table}: ${tableNames[table]}` : tableLabel(table);
+            select.add(new Option(label, table));
+        }
+    }
+
+    function swapEntries(entries, first, second) {
+        const firstValue = entries[first];
+        const secondValue = entries[second];
+        if (secondValue === undefined) delete entries[first];
+        else entries[first] = secondValue;
+        if (firstValue === undefined) delete entries[second];
+        else entries[second] = firstValue;
     }
 
     function seatLabel(seat) {
@@ -322,11 +343,40 @@
             `${Object.keys(assignments).length} / 96 seats assigned`;
         saveButton.disabled = saving || !dirty || conflict;
         saveAsButton.disabled = saving;
+        swapButton.disabled = saving;
         savedChartSelect.disabled = saving;
         loadButton.disabled = saving;
         addGuestButton.disabled = saving;
         renderGuestList();
     }
+
+    swapButton.addEventListener('click', () => {
+        fillTableOptions(swapFrom, 'Choose the first table');
+        fillTableOptions(swapTo, 'Choose the second table');
+        swapTo.setCustomValidity('');
+        swapDialog.showModal();
+    });
+    for (const select of [swapFrom, swapTo]) {
+        select.addEventListener('change', () => swapTo.setCustomValidity(''));
+    }
+    document.getElementById('cancel-swap-tables').addEventListener('click', () => swapDialog.close());
+    document.getElementById('swap-table-form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (saving) return;
+        const first = Number(swapFrom.value);
+        const second = Number(swapTo.value);
+        if (first === second) {
+            swapTo.setCustomValidity('Choose two different tables.');
+            swapTo.reportValidity();
+            return;
+        }
+        for (let seat = 1; seat <= 16; seat += 1) {
+            swapEntries(assignments, (first - 1) * 16 + seat, (second - 1) * 16 + seat);
+        }
+        swapEntries(tableNames, first, second);
+        swapDialog.close();
+        markChartEdited();
+    });
 
     document.getElementById('cancel-rename-table').addEventListener('click', () => renameDialog.close());
     document.getElementById('rename-table-form').addEventListener('submit', event => {
