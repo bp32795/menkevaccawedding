@@ -143,6 +143,45 @@ class SeatingChartTestCase(unittest.TestCase):
         self.container.create_item.side_effect = exceptions.CosmosResourceExistsError(status_code=409)
         self.assertEqual(self.save_chart(first, {}).status_code, 409)
 
+    def test_write_ins_persist_across_sessions_and_rsvp_cleanup(self):
+        """A seating-only guest stays available and printable without a Yes RSVP."""
+        guest_id = 'manual:933a86bf-6d56-437a-bdd8-13c84ee90bc6'
+        data = self.load_chart()
+        saved = self.client.post('/rsvp/admin/seating', auth=self.auth, json={
+            'csrf_token': data['csrf_token'],
+            'version': data['version'],
+            'assignments': {'1': 'household-one:0'},
+            'manual_guests': {guest_id: 'Write-in Guest'}
+        })
+        self.assertEqual(saved.status_code, 200)
+        partner_data = self.load_chart(self.partner)
+        self.assertEqual(partner_data['guests'][guest_id], 'Write-in Guest')
+        self.assertEqual(self.save_chart(
+            partner_data, {'1': 'household-one:0', '2': guest_id}, self.partner
+        ).status_code, 200)
+
+        self.responses[0]['attending'] = 'no'
+        printed = self.client.get('/rsvp/admin/seating?print=1', auth=self.auth)
+        self.assertEqual(printed.status_code, 200)
+        self.assertIn(b'Write-in Guest', printed.data)
+        self.assertEqual(self.load_chart()['assignments'], {'2': guest_id})
+
+    def test_invalid_write_ins_cannot_overwrite_rsvp_guests(self):
+        """Reject imported IDs, blank names and invalid write-in payloads."""
+        data = self.load_chart()
+        guest_id = 'manual:933a86bf-6d56-437a-bdd8-13c84ee90bc6'
+        for manual_guests in ([], {'household-one:0': 'Override'}, {guest_id: '  '},
+                              {guest_id: 'X' * 101}):
+            with self.subTest(manual_guests=manual_guests):
+                response = self.client.post('/rsvp/admin/seating', auth=self.auth, json={
+                    'csrf_token': data['csrf_token'],
+                    'version': data['version'],
+                    'assignments': {},
+                    'manual_guests': manual_guests
+                })
+                self.assertEqual(response.status_code, 400)
+        self.container.create_item.assert_not_called()
+
     def test_invalid_assignments_and_csrf_are_rejected(self):
         """Reject malformed input, unknown names, duplicate guests, and out-of-range seats."""
         data = self.load_chart()

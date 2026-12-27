@@ -4,7 +4,13 @@
     const data = JSON.parse(document.getElementById('seating-data').textContent);
     const assignments = {...data.assignments};
     const guests = data.guests;
+    const manualGuests = data.manual_guests;
     const saveButton = document.getElementById('save-chart');
+    const addGuestButton = document.getElementById('add-guest');
+    const picker = document.getElementById('guest-picker');
+    const pickerName = document.getElementById('guest-picker-name');
+    const suggestions = document.getElementById('guest-suggestions');
+    const pickerError = document.getElementById('guest-picker-error');
     const unassignButton = document.getElementById('unassign-guest');
     const status = document.getElementById('chart-status');
     const error = document.getElementById('chart-error');
@@ -18,6 +24,7 @@
     let draggingGuest = false;
     let scrollFrame = 0;
     let scrollSpeed = 0;
+    let pickerSeat = null;
 
     function scrollDuringDrag() {
         window.scrollBy({top: scrollSpeed, behavior: 'instant'});
@@ -82,6 +89,16 @@
             : 'No guest selected.';
     }
 
+    function markChartEdited() {
+        selectedGuest = null;
+        dirty = true;
+        if (!conflict) {
+            status.textContent = 'Unsaved changes. Save chart to share these edits.';
+            error.hidden = true;
+        }
+        render();
+    }
+
     function moveGuest(guestId, destination) {
         if (saving || !Object.hasOwn(guests, guestId)) return;
         const source = guestSeat(guestId);
@@ -90,13 +107,54 @@
         if (source) delete assignments[source];
         if (destination !== null) assignments[destination] = guestId;
         if (displacedGuest && source) assignments[source] = displacedGuest;
-        selectedGuest = null;
-        dirty = true;
-        if (!conflict) {
-            status.textContent = 'Unsaved changes. Save chart to share these edits.';
-            error.hidden = true;
+        markChartEdited();
+    }
+
+    function seatLabel(seat) {
+        const index = Number(seat) - 1;
+        return `Table ${Math.floor(index / 16) + 1}, Seat ${index % 16 + 1}`;
+    }
+
+    function applyPickedGuest(guestId) {
+        if (pickerSeat) {
+            moveGuest(guestId, pickerSeat);
+        } else {
+            markChartEdited();
         }
-        render();
+        picker.close();
+        (pickerSeat ? tables.querySelector(`[data-seat="${pickerSeat}"]`) : addGuestButton).focus();
+    }
+
+    function renderSuggestions() {
+        const query = pickerName.value.trim().toLocaleLowerCase();
+        suggestions.replaceChildren();
+        pickerError.hidden = true;
+        if (!pickerSeat || !query) return;
+        const matches = Object.keys(guests)
+            .filter(id => guests[id].toLocaleLowerCase().includes(query))
+            .sort((a, b) => guests[a].localeCompare(guests[b]) || a.localeCompare(b));
+        for (const id of matches) {
+            const button = document.createElement('button');
+            const seat = guestSeat(id);
+            button.type = 'button';
+            button.className = 'btn btn-outline-secondary text-start';
+            button.textContent = `${guests[id]} - ${seat ? seatLabel(seat) : 'Unassigned'}`;
+            button.addEventListener('click', () => applyPickedGuest(id));
+            suggestions.append(button);
+        }
+        if (!matches.length) suggestions.textContent = 'No matching guests.';
+    }
+
+    function openGuestPicker(seat = null) {
+        pickerSeat = seat;
+        document.getElementById('guest-picker-title').textContent =
+            seat ? `Fill ${seatLabel(seat)}` : 'Add write-in guest';
+        document.getElementById('guest-picker-help').textContent = seat
+            ? 'Choose a suggestion to seat or move a guest, or add a write-in.'
+            : 'Write-ins only affect the seating chart and do not require a Yes RSVP.';
+        pickerName.value = '';
+        renderSuggestions();
+        picker.showModal();
     }
 
     function configureGuest(button, guestId) {
@@ -184,6 +242,8 @@
                     } else if (guestId) {
                         selectedGuest = guestId;
                         updateSelection();
+                    } else {
+                        openGuestPicker(seat);
                     }
                 });
                 button.addEventListener('dragover', event => {
@@ -206,8 +266,33 @@
         document.getElementById('seated-count').textContent =
             `${Object.keys(assignments).length} / 96 seats assigned`;
         saveButton.disabled = saving || !dirty || conflict;
+        addGuestButton.disabled = saving;
         renderGuestList();
     }
+
+    addGuestButton.addEventListener('click', () => openGuestPicker());
+    pickerName.addEventListener('input', renderSuggestions);
+    pickerName.addEventListener('keydown', event => {
+        const firstSuggestion = suggestions.querySelector('button');
+        if (firstSuggestion && event.key === 'Enter' && !event.isComposing) {
+            event.preventDefault();
+            firstSuggestion.focus();
+        }
+    });
+    document.getElementById('cancel-guest-picker').addEventListener('click', () => picker.close());
+    document.getElementById('guest-picker-form').addEventListener('submit', event => {
+        event.preventDefault();
+        const name = pickerName.value.trim();
+        if (!name || Object.keys(manualGuests).length >= 200) {
+            pickerError.textContent = name ? 'The chart already has 200 write-ins.' : 'Enter a name.';
+            pickerError.hidden = false;
+            return;
+        }
+        const id = `manual:${crypto.randomUUID()}`;
+        manualGuests[id] = name;
+        guests[id] = name;
+        applyPickedGuest(id);
+    });
 
     search.addEventListener('input', renderGuestList);
     unassignButton.addEventListener('click', () => moveGuest(selectedGuest, null));
@@ -245,7 +330,8 @@
                 body: JSON.stringify({
                     csrf_token: data.csrf_token,
                     version: data.version,
-                    assignments
+                    assignments,
+                    manual_guests: manualGuests
                 })
             });
             const result = await response.json();

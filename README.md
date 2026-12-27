@@ -178,6 +178,12 @@ guest onto an occupied seat returns the previous guest to the unassigned list.
 Drag seated guests back to the unassigned list or use **Unassign selected guest**.
 Search filters only the unassigned list.
 
+Click an empty seat without a guest already selected, then type a name to find
+matching guests. Choosing an already-seated guest moves them to the empty seat.
+Use **Add write-in** to seat a custom name immediately, or **Add write-in guest**
+to add them to the unassigned list. Write-ins do not require a Yes RSVP or
+change any RSVP records; **Save chart** shares them with the other admin.
+
 Choose **Save chart** to publish edits to one shared document in the existing Cosmos
 response container. Both admins see the same saved chart across browsers, restarts,
 and deployments; no new infrastructure or settings are required. Changes are **not

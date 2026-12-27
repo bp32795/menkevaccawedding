@@ -676,6 +676,7 @@ def rsvp_seating():
             chart = container.read_item(item=chart_id, partition_key=chart_id)
         except cosmos_exceptions.CosmosResourceNotFoundError:
             chart = {'assignments': {}, 'guest_names': {}, '_etag': None}
+        manual_guests = chart.get('manual_guests', {})
 
         if request.method == 'POST':
             if data['version'] != chart['_etag']:
@@ -684,6 +685,17 @@ def rsvp_seating():
                     'The shared chart has changed. Load the latest chart before editing again.',
                     409
                 )
+            manual_guests = data.get('manual_guests', manual_guests)
+            if (not isinstance(manual_guests, dict) or len(manual_guests) > 200 or
+                    any(not re.fullmatch(r'manual:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',
+                                         guest_id)
+                        or not isinstance(name, str) or not 1 <= len(name.strip()) <= 100
+                        or not name.isprintable()
+                        for guest_id, name in manual_guests.items())):
+                app.logger.warning('Rejected invalid seating chart write-ins')
+                return chart_error('Use up to 200 write-in names of 1 to 100 characters.', 400)
+            manual_guests = {guest_id: name.strip() for guest_id, name in manual_guests.items()}
+            guests.update(manual_guests)
             assignments = data.get('assignments')
             valid_seats = {str(number) for number in range(1, 97)}
             if (not isinstance(assignments, dict) or
@@ -700,6 +712,7 @@ def rsvp_seating():
                 'id': chart_id,
                 'document_type': 'seating_chart',
                 'assignments': assignments,
+                'manual_guests': manual_guests,
                 'guest_names': {
                     guest_id: guests[guest_id] for guest_id in assignments.values()
                 },
@@ -714,6 +727,7 @@ def rsvp_seating():
                 )
             return jsonify({'version': saved['_etag'], 'updated_at': saved['updated_at']})
 
+        guests.update(manual_guests)
         valid_assignments = {
             seat: guest_id for seat, guest_id in chart['assignments'].items()
             if guest_id in guests
@@ -724,6 +738,7 @@ def rsvp_seating():
                 'id': chart_id,
                 'document_type': 'seating_chart',
                 'assignments': valid_assignments,
+                'manual_guests': manual_guests,
                 'guest_names': {
                     guest_id: guests[guest_id] for guest_id in valid_assignments.values()
                 },
@@ -769,6 +784,7 @@ def rsvp_seating():
         session['rsvp_admin_csrf'] = secrets.token_urlsafe(32)
     return render_template('seating_admin.html', seating_data={
         'guests': guests,
+        'manual_guests': manual_guests,
         'assignments': chart['assignments'],
         'version': chart['_etag'],
         'updated_at': chart.get('updated_at'),

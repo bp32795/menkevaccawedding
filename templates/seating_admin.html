@@ -12,6 +12,9 @@
     .guest-button { display: block; width: 100%; margin-bottom: .5rem; }
     .seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
     .table-occupancy { grid-column: 1 / -1; text-align: center; font-weight: 600; padding: .5rem; }
+    #guest-picker { width: min(30rem, 90vw); }
+    #guest-suggestions { max-height: 35vh; overflow-y: auto; }
+    #guest-picker::backdrop { background: rgb(0 0 0 / 50%); }
     .seat-button { min-height: 64px; white-space: normal; scroll-margin-top: 16rem; }
     .seating-selected { outline: 3px solid var(--primary-color); outline-offset: 2px; }
     [draggable="true"] { cursor: grab; }
@@ -26,7 +29,8 @@
         {% if error %}
         <div class="alert alert-danger" role="alert">{{ error }}</div>
         {% else %}
-        <p>6 tables, 16 seats each. Drag a guest to a seat, or select a name and then select a seat.
+        <p>6 tables, 16 seats each. Drag a guest to a seat, select a name and then a seat,
+            or click an empty seat and search for a guest.
             Dropping onto an occupied seat swaps the guests. Select a seated guest and choose
             <strong>Unassign selected guest</strong> to return them to the list.</p>
         <p class="text-muted">This is one shared chart for both of you. Save your changes, and load
@@ -44,6 +48,7 @@
         <div class="seating-toolbar rounded p-3 mb-4">
             <div class="d-flex flex-wrap gap-2">
                 <button id="save-chart" type="button" class="btn btn-primary" disabled>Save chart</button>
+                <button id="add-guest" type="button" class="btn btn-outline-primary">Add write-in guest</button>
                 <button id="reload-chart" type="button" class="btn btn-outline-primary">Load latest chart</button>
                 <a href="{{ url_for('rsvp_seating', print=1) }}" target="_blank" rel="noopener"
                    class="btn btn-outline-primary">Print saved chart / PDF</a>
@@ -73,6 +78,19 @@
                 <div id="seating-tables" class="row g-4"></div>
             </div>
         </div>
+        <dialog id="guest-picker" class="rounded border-0 p-4" aria-labelledby="guest-picker-title">
+            <h2 id="guest-picker-title" class="h4 serif-font"></h2>
+            <form id="guest-picker-form">
+                <label for="guest-picker-name" class="form-label">Guest name</label>
+                <input id="guest-picker-name" class="form-control mb-2" type="text"
+                       maxlength="100" autocomplete="off" required autofocus>
+                <p id="guest-picker-help" class="small text-muted">Write-ins only affect the seating chart.</p>
+                <div id="guest-suggestions" class="d-grid gap-1 mb-3" aria-label="Guest suggestions"></div>
+                <p id="guest-picker-error" class="text-danger" role="alert" hidden></p>
+                <button id="write-in-guest" type="submit" class="btn btn-primary">Add write-in</button>
+                <button id="cancel-guest-picker" type="button" class="btn btn-outline-secondary">Cancel</button>
+            </form>
+        </dialog>
         <script id="seating-data" type="application/json">{{ seating_data|tojson }}</script>
         {% endif %}
     </div>
