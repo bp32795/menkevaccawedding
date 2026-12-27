@@ -7,6 +7,7 @@ from flask import Flask, render_template, request, jsonify, flash, redirect, url
 from flask_mail import Mail, Message
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from markupsafe import escape
+import hashlib
 import hmac
 import os
 from datetime import datetime, timezone
@@ -634,7 +635,7 @@ def get_confirmed_seating_guests(households, responses, overrides):
 
 @app.route('/rsvp/admin/seating', methods=['GET', 'POST'])
 def rsvp_seating():
-    """Read or conditionally save the couple's single shared 96-seat chart."""
+    """Read or conditionally save the default or a named shared seating chart."""
     def chart_error(message, status):
         """Report failures as JSON for saves and as a visible alert for page loads."""
         if request.method == 'POST':
@@ -655,13 +656,36 @@ def rsvp_seating():
             app.logger.warning('Rejected seating chart save without a version')
             return chart_error('The chart version is missing. Reload the page and try again.', 400)
 
+    raw_name = data.get('name', '') if data is not None else request.args.get('name', '')
+    if not isinstance(raw_name, str) or (raw_name != '' and (
+            not raw_name.isprintable() or not 1 <= len(raw_name.strip()) <= 80)):
+        app.logger.warning('Rejected invalid seating chart name')
+        return chart_error('Use a chart name of 1 to 80 printable characters.', 400)
+    default_name = 'Default'
+    name = raw_name.strip() or default_name
+    if name.lower() == default_name.lower():
+        name = default_name
+    is_default = name == default_name
+    default_id = 'wedding-seating-chart'
+    chart_id = default_id
+    chart_header = {'id': chart_id, 'document_type': 'seating_chart'}
+    if not is_default:
+        chart_id += '-' + hashlib.sha256(name.encode('utf-8')).hexdigest()
+        chart_header = {'id': chart_id, 'document_type': 'named_seating_chart', 'name': name}
+
     container = get_response_container()
     if container is None:
         app.logger.error('Seating chart could not connect to the response database')
         return chart_error('The seating chart database is currently unavailable.', 503)
 
-    chart_id = 'wedding-seating-chart'
     try:
+        try:
+            chart = container.read_item(item=chart_id, partition_key=chart_id)
+        except cosmos_exceptions.CosmosResourceNotFoundError:
+            if not is_default and request.method == 'GET':
+                app.logger.warning('Requested a named seating chart that does not exist')
+                return chart_error('That saved chart was not found.', 404)
+            chart = {'assignments': {}, '_etag': None}
         households, overrides = query_household_documents(container)
         responses = list(container.query_items(
             query=(
@@ -672,17 +696,13 @@ def rsvp_seating():
             enable_cross_partition_query=True
         ))
         guests = get_confirmed_seating_guests(households, responses, overrides)
-        try:
-            chart = container.read_item(item=chart_id, partition_key=chart_id)
-        except cosmos_exceptions.CosmosResourceNotFoundError:
-            chart = {'assignments': {}, 'guest_names': {}, '_etag': None}
         manual_guests = chart.get('manual_guests', {})
 
         if request.method == 'POST':
             if data['version'] != chart['_etag']:
                 app.logger.warning('Rejected stale seating chart save')
                 return chart_error(
-                    'The shared chart has changed. Load the latest chart before editing again.',
+                    'That saved chart has changed. Load it again before overwriting.',
                     409
                 )
             manual_guests = data.get('manual_guests', manual_guests)
@@ -709,8 +729,7 @@ def rsvp_seating():
                     'Reload if RSVP answers have changed.', 400
                 )
             document = {
-                'id': chart_id,
-                'document_type': 'seating_chart',
+                **chart_header,
                 'assignments': assignments,
                 'manual_guests': manual_guests,
                 'guest_names': {
@@ -735,8 +754,7 @@ def rsvp_seating():
         removed_count = len(chart['assignments']) - len(valid_assignments)
         if removed_count:
             updated_chart = {
-                'id': chart_id,
-                'document_type': 'seating_chart',
+                **chart_header,
                 'assignments': valid_assignments,
                 'manual_guests': manual_guests,
                 'guest_names': {
@@ -748,11 +766,34 @@ def rsvp_seating():
                 item=chart_id, body=updated_chart, etag=chart['_etag'],
                 match_condition=MatchConditions.IfNotModified
             )
+        saved_charts = []
+        if request.args.get('print') != '1':
+            versions = {default_name: None}
+            for saved in container.query_items(
+                query=(
+                    'SELECT c.name, c._etag FROM c '
+                    'WHERE c.document_type = @document_type OR c.id = @default_id'
+                ),
+                parameters=[
+                    {'name': '@document_type', 'value': 'named_seating_chart'},
+                    {'name': '@default_id', 'value': default_id}
+                ],
+                enable_cross_partition_query=True
+            ):
+                versions[saved.get('name', default_name)] = saved['_etag']
+            versions[name] = chart['_etag']
+            ordered_names = sorted(
+                versions.keys() - {default_name}, key=lambda value: (value.casefold(), value)
+            )
+            saved_charts = [
+                {'name': saved_name, 'version': versions[saved_name]}
+                for saved_name in [default_name, *ordered_names]
+            ]
     except (cosmos_exceptions.CosmosResourceExistsError,
             cosmos_exceptions.CosmosAccessConditionFailedError):
         app.logger.warning('Concurrent seating chart save rejected by the database')
         return chart_error(
-            'The shared chart has changed. Load the latest chart before editing again.', 409
+            'That saved chart has changed. Load it again before overwriting.', 409
         )
     except cosmos_exceptions.CosmosHttpResponseError:
         app.logger.exception('Seating chart database operation failed')
@@ -778,7 +819,7 @@ def rsvp_seating():
                 'seats': seats,
                 'occupied': sum(bool(seat['name']) for seat in seats)
             })
-        return render_template('seating_print.html', tables=tables)
+        return render_template('seating_print.html', tables=tables, name=name)
 
     if 'rsvp_admin_csrf' not in session:
         session['rsvp_admin_csrf'] = secrets.token_urlsafe(32)
@@ -786,6 +827,8 @@ def rsvp_seating():
         'guests': guests,
         'manual_guests': manual_guests,
         'assignments': chart['assignments'],
+        'name': name,
+        'saved_charts': saved_charts,
         'version': chart['_etag'],
         'updated_at': chart.get('updated_at'),
         'csrf_token': session['rsvp_admin_csrf']

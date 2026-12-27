@@ -15,8 +15,10 @@ from app import app
 class SeatingChartTestCase(unittest.TestCase):
     """Verify shared persistence, optimistic concurrency, and private access."""
 
+    default_id = 'wedding-seating-chart'
+
     def setUp(self):
-        """Create two independent admin clients backed by one fake Cosmos document."""
+        """Create two independent admin clients backed by a fake Cosmos container."""
         config_patch = patch.dict(app.config, {
             'TESTING': True, 'RSVP_ADMIN_PASSWORD': 'test-seating-password'
         })
@@ -25,7 +27,7 @@ class SeatingChartTestCase(unittest.TestCase):
         self.client = app.test_client()
         self.partner = app.test_client()
         self.auth = ('admin', 'test-seating-password')
-        self.document = None
+        self.documents = {}
         self.container = Mock()
         self.households = [
             {'id': 'household-one', 'names': ['Taylor Smith', 'Jordan Smith']},
@@ -53,44 +55,55 @@ class SeatingChartTestCase(unittest.TestCase):
         return {
             'guest_household': self.households,
             'rsvp_household_match': self.overrides,
-            'rsvp': self.responses
+            'rsvp': self.responses,
+            'named_seating_chart': [
+                {key: chart[key] for key in ('name', '_etag') if key in chart}
+                for chart in self.documents.values()
+                if chart['document_type'] == 'named_seating_chart' or chart['id'] == self.default_id
+            ]
         }[document_type]
 
-    def read_chart(self, **kwargs):
+    def read_chart(self, item, partition_key):
         """Read a copy, as a remote client would."""
-        if self.document is None:
+        self.assertEqual(item, partition_key)
+        if item not in self.documents:
             raise exceptions.CosmosResourceNotFoundError(status_code=404)
-        return copy.deepcopy(self.document)
+        return copy.deepcopy(self.documents[item])
 
     def create_chart(self, body):
         """Allow only one writer to create the shared chart."""
-        if self.document is not None:
+        if body['id'] in self.documents:
             raise exceptions.CosmosResourceExistsError(status_code=409)
-        self.document = dict(copy.deepcopy(body), _etag='version-1')
-        return copy.deepcopy(self.document)
+        chart = self.documents[body['id']] = dict(copy.deepcopy(body), _etag='version-1')
+        return copy.deepcopy(chart)
 
     def replace_chart(self, item, body, etag, match_condition):
         """Simulate Cosmos's atomic conditional replacement."""
         self.assertEqual(match_condition, MatchConditions.IfNotModified)
-        if etag != self.document['_etag']:
+        self.assertEqual(item, body['id'])
+        current_version = self.documents[item]['_etag']
+        if etag != current_version:
             raise exceptions.CosmosAccessConditionFailedError(status_code=412)
-        version = int(self.document['_etag'].split('-')[1]) + 1
-        self.document = dict(copy.deepcopy(body), _etag=f'version-{version}')
-        return copy.deepcopy(self.document)
+        version = int(current_version.split('-')[1]) + 1
+        chart = self.documents[item] = dict(copy.deepcopy(body), _etag=f'version-{version}')
+        return copy.deepcopy(chart)
 
-    def load_chart(self, client=None):
+    def load_chart(self, client=None, name=''):
         """Load the page and its JSON bootstrap data."""
-        response = (client or self.client).get('/rsvp/admin/seating', auth=self.auth)
+        response = (client or self.client).get(
+            '/rsvp/admin/seating', auth=self.auth, query_string={'name': name}
+        )
         self.assertEqual(response.status_code, 200)
         soup = BeautifulSoup(response.data, 'html.parser')
         return json.loads(soup.select_one('#seating-data').string)
 
-    def save_chart(self, data, assignments, client=None):
+    def save_chart(self, data, assignments, client=None, **fields):
         """Submit one chart version using the client's own CSRF token."""
         return (client or self.client).post('/rsvp/admin/seating', auth=self.auth, json={
             'csrf_token': data['csrf_token'],
             'version': data['version'],
-            'assignments': assignments
+            'assignments': assignments,
+            **fields
         })
 
     def test_authentication_and_privacy_on_both_methods(self):
@@ -123,8 +136,67 @@ class SeatingChartTestCase(unittest.TestCase):
         updated = self.save_chart(partner_data, {'16': ids[0]}, self.partner)
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(self.load_chart()['assignments'], {'16': ids[0]})
-        self.assertEqual(self.document['document_type'], 'seating_chart')
-        self.assertNotIn('csrf_token', self.document)
+        self.assertEqual(self.documents[self.default_id]['document_type'], 'seating_chart')
+        self.assertNotIn('csrf_token', self.documents[self.default_id])
+
+    def test_named_charts_can_be_loaded_printed_and_overwritten_independently(self):
+        """Keep the original chart and share separate named saves, including write-ins."""
+        data = self.load_chart()
+        guest = 'household-one:0'
+        write_in = 'manual:933a86bf-6d56-437a-bdd8-13c84ee90bc6'
+        initial = self.save_chart(data, {'1': guest})
+        self.assertEqual(initial.status_code, 200)
+        self.assertEqual(self.load_chart(name='Default')['assignments'], {'1': guest})
+        first = self.save_chart(
+            data, {'17': write_in}, name='  Family & friends  ',
+            manual_guests={write_in: 'Guest A'}
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(self.save_chart(data, {'33': guest}, name='Alternate').status_code, 200)
+
+        loaded = self.load_chart(self.partner, name='Family & friends')
+        self.assertEqual(loaded['name'], 'Family & friends')
+        self.assertEqual(loaded['assignments'], {'17': write_in})
+        self.assertEqual(loaded['manual_guests'], {write_in: 'Guest A'})
+        self.assertEqual(
+            [chart['name'] for chart in loaded['saved_charts']],
+            ['Default', 'Alternate', 'Family & friends']
+        )
+        self.assertEqual(loaded['saved_charts'][0]['version'], initial.json['version'])
+        printed = self.partner.get(
+            '/rsvp/admin/seating', auth=self.auth,
+            query_string={'name': 'Family & friends', 'print': 1}
+        )
+        soup = BeautifulSoup(printed.data, 'html.parser')
+        self.assertIn('Family & friends', soup.h1.get_text())
+        self.assertIn('Guest A', soup.select('[data-print-table]')[1].get_text())
+        self.assertNotIn('Taylor Smith', soup.get_text())
+
+        overwritten = self.save_chart(loaded, {'18': write_in}, self.partner, name=loaded['name'])
+        self.assertEqual(overwritten.status_code, 200)
+        self.assertEqual(self.load_chart(name=loaded['name'])['assignments'], {'18': write_in})
+        self.assertEqual(self.load_chart(name='Alternate')['assignments'], {'33': guest})
+        self.assertEqual(self.load_chart()['assignments'], {'1': guest})
+        default_updated = self.save_chart(
+            loaded, {'2': guest}, self.partner, name='default', version=initial.json['version']
+        )
+        self.assertEqual(default_updated.status_code, 200)
+        self.assertEqual(self.load_chart()['assignments'], {'2': guest})
+
+    def test_named_charts_reject_stale_overwrites_and_invalid_or_missing_names(self):
+        """Protect a named chart from stale writers and accidental creation on load."""
+        data = self.load_chart()
+        self.assertEqual(self.save_chart(data, {}, name='Draft').status_code, 200)
+        loaded = self.load_chart(self.partner, name='Draft')
+        self.assertEqual(self.save_chart(loaded, {}, self.partner, name='Draft').status_code, 200)
+        self.assertEqual(self.save_chart(data, {}, name='Draft').status_code, 409)
+        self.assertEqual(self.save_chart(loaded, {}, self.partner, name='Draft').status_code, 409)
+        for name in ('  ', 'a' * 81, 'Draft\nOne', None):
+            self.assertEqual(self.save_chart(data, {}, name=name).status_code, 400)
+        missing = self.client.get(
+            '/rsvp/admin/seating', auth=self.auth, query_string={'name': 'Missing'}
+        )
+        self.assertEqual(missing.status_code, 404)
 
     def test_stale_saves_and_creation_races_do_not_overwrite(self):
         """Conflicts retain the first writer's seats, including atomic write races."""
@@ -138,8 +210,8 @@ class SeatingChartTestCase(unittest.TestCase):
             status_code=412
         )
         self.assertEqual(self.save_chart(current, {'3': guest_id}).status_code, 409)
-        self.assertEqual(self.document['assignments'], {'1': guest_id})
-        self.document = None
+        self.assertEqual(self.documents[self.default_id]['assignments'], {'1': guest_id})
+        self.documents.clear()
         self.container.create_item.side_effect = exceptions.CosmosResourceExistsError(status_code=409)
         self.assertEqual(self.save_chart(first, {}).status_code, 409)
 
@@ -215,7 +287,7 @@ class SeatingChartTestCase(unittest.TestCase):
 
         self.assertEqual(latest['assignments'], {'1': 'household-one:0'})
         self.assertNotIn('household-one:1', latest['guests'])
-        self.assertEqual(self.document['assignments'], {'1': 'household-one:0'})
+        self.assertEqual(self.documents[self.default_id]['assignments'], {'1': 'household-one:0'})
         self.assertEqual(latest['version'], 'version-2')
         self.assertEqual(self.load_chart(self.partner)['assignments'], latest['assignments'])
 
@@ -296,7 +368,7 @@ class SeatingChartTestCase(unittest.TestCase):
         )
         response = self.client.get('/rsvp/admin/seating', auth=self.auth)
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(self.document['assignments'], {'1': 'household-one:0'})
+        self.assertEqual(self.documents[self.default_id]['assignments'], {'1': 'household-one:0'})
 
     def test_print_view_uses_the_saved_shared_chart(self):
         """Print the saved seats and occupancy, without unassigned guests."""
@@ -340,7 +412,7 @@ class SeatingChartTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b'Jordan Smith', response.data)
-        self.assertEqual(self.document['assignments'], {})
+        self.assertEqual(self.documents[self.default_id]['assignments'], {})
 
     def test_database_errors_are_visible(self):
         """Database failures are not mistaken for an empty or successfully saved chart."""

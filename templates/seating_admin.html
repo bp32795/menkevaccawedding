@@ -12,9 +12,9 @@
     .guest-button { display: block; width: 100%; margin-bottom: .5rem; }
     .seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
     .table-occupancy { grid-column: 1 / -1; text-align: center; font-weight: 600; padding: .5rem; }
-    #guest-picker { width: min(30rem, 90vw); }
+    #guest-picker, #save-as-dialog { width: min(30rem, 90vw); }
     #guest-suggestions { max-height: 35vh; overflow-y: auto; }
-    #guest-picker::backdrop { background: rgb(0 0 0 / 50%); }
+    #guest-picker::backdrop, #save-as-dialog::backdrop { background: rgb(0 0 0 / 50%); }
     .seat-button { min-height: 64px; white-space: normal; scroll-margin-top: 16rem; }
     .seating-selected { outline: 3px solid var(--primary-color); outline-offset: 2px; }
     [draggable="true"] { cursor: grab; }
@@ -33,8 +33,7 @@
             or click an empty seat and search for a guest.
             Dropping onto an occupied seat swaps the guests. Select a seated guest and choose
             <strong>Unassign selected guest</strong> to return them to the list.</p>
-        <p class="text-muted">This is one shared chart for both of you. Save your changes, and load
-            the latest chart before starting another editing session. The list includes households
+        <p class="text-muted">Saved charts are shared between admins. The guest list includes households
             matched to a Yes RSVP, except people explicitly named on a No RSVP. Review unmatched
             responses in the RSVP overview; an unmatched No excludes all exact-name matches.
             Seats are automatically removed when guests are no longer eligible.</p>
@@ -45,19 +44,33 @@
         </div>
         {% endif %}
         <noscript><div class="alert alert-warning">Enable JavaScript to edit the seating chart.</div></noscript>
+        <form method="get" action="{{ url_for('rsvp_seating') }}" class="mb-3">
+            <label for="saved-chart" class="form-label">Saved charts</label>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <select id="saved-chart" name="name" class="form-select w-auto mw-100">
+                    {% for chart in seating_data.saved_charts %}
+                    <option value="{{ chart.name }}"{% if chart.name == seating_data.name %} selected{% endif %}>
+                        {{ chart.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+                <button id="load-chart" type="submit" class="btn btn-outline-primary">Load chart</button>
+            </div>
+        </form>
         <div class="seating-toolbar rounded p-3 mb-4">
             <div class="d-flex flex-wrap gap-2">
                 <button id="save-chart" type="button" class="btn btn-primary" disabled>Save chart</button>
+                <button id="save-as-chart" type="button" class="btn btn-outline-primary" disabled>Save as...</button>
                 <button id="add-guest" type="button" class="btn btn-outline-primary">Add write-in guest</button>
-                <button id="reload-chart" type="button" class="btn btn-outline-primary">Load latest chart</button>
-                <a href="{{ url_for('rsvp_seating', print=1) }}" target="_blank" rel="noopener"
+                <a id="print-chart" href="{{ url_for('rsvp_seating', print=1, name=seating_data.name) }}"
+                   target="_blank" rel="noopener"
                    class="btn btn-outline-primary">Print saved chart / PDF</a>
                 <button id="unassign-guest" type="button" class="btn btn-outline-secondary" disabled>
                     Unassign selected guest
                 </button>
             </div>
             <p id="chart-status" class="mb-0 mt-2" role="status" aria-live="polite"></p>
-            <p class="small text-muted mb-0 mt-2">Printing uses the latest saved chart, not unsaved edits.</p>
+            <p class="small text-muted mb-0 mt-2">Printing uses the saved version of the open chart, not unsaved edits.</p>
             <p id="chart-error" class="alert alert-danger mb-0 mt-2" role="alert" hidden></p>
             <p id="selection-status" class="small mb-0 mt-2" aria-live="polite">No guest selected.</p>
         </div>
@@ -78,6 +91,18 @@
                 <div id="seating-tables" class="row g-4"></div>
             </div>
         </div>
+        <dialog id="save-as-dialog" class="rounded border-0 p-4" aria-labelledby="save-as-title">
+            <h2 id="save-as-title" class="h4 serif-font">Save chart as</h2>
+            <form id="save-as-form">
+                <label for="save-as-name" class="form-label">Chart name</label>
+                <input id="save-as-name" class="form-control mb-2" type="text"
+                       list="saved-chart-names" maxlength="80" autocomplete="off" required autofocus>
+                <datalist id="saved-chart-names"></datalist>
+                <p class="small text-muted">Use the exact name of an existing save to overwrite it.</p>
+                <button type="submit" class="btn btn-primary">Save named chart</button>
+                <button id="cancel-save-as" type="button" class="btn btn-outline-secondary">Cancel</button>
+            </form>
+        </dialog>
         <dialog id="guest-picker" class="rounded border-0 p-4" aria-labelledby="guest-picker-title">
             <h2 id="guest-picker-title" class="h4 serif-font"></h2>
             <form id="guest-picker-form">
@@ -99,6 +124,6 @@
 
 {% block extra_js %}
 {% if not error %}
-<script src="{{ url_for('static', filename='js/seating_admin.js') }}"></script>
+<script src="{{ url_for('static', filename='js/seating_admin.js', v='named-charts') }}"></script>
 {% endif %}
 {% endblock %}

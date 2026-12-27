@@ -184,18 +184,20 @@ Use **Add write-in** to seat a custom name immediately, or **Add write-in guest*
 to add them to the unassigned list. Write-ins do not require a Yes RSVP or
 change any RSVP records; **Save chart** shares them with the other admin.
 
-Choose **Save chart** to publish edits to one shared document in the existing Cosmos
-response container. Both admins see the same saved chart across browsers, restarts,
-and deployments; no new infrastructure or settings are required. Changes are **not
-autosaved**. Use **Load latest chart** before editing to see the other person's work.
+Choose **Save chart** to update the open chart, or **Save as...** to save the current
+layout and write-ins under another name. Enter the exact name of an existing save and
+confirm to overwrite only that layout. Use **Saved charts** and **Load chart** to
+switch between layouts or reload the open one. The original layout is named **Default**.
+Both admins can open the same saves across browsers, restarts, and deployments.
+Changes are **not autosaved**.
 Concurrent saves are version-checked atomically: a stale save is rejected rather than
 overwriting the other person's changes. Local edits remain visible after an error;
-loading the latest chart discards them after confirmation. When the chart is opened,
+loading a chart discards them after confirmation. When a chart is opened,
 seats for guests who are no longer eligible are automatically removed from the saved
 chart. That update is version-checked to avoid overwriting concurrent edits.
 
 Each table shows its filled-chair count in the center. Choose **Print saved chart / PDF**
-to open a printable copy of the latest saved seating chart; use your browser's print
+to open a printable copy of the open chart's saved layout; use your browser's print
 dialog to print it or save it as a PDF. Unsaved changes are not included.
 
 ### Built-in Email Server 🎯

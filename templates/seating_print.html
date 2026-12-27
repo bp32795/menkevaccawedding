@@ -20,12 +20,12 @@
     </style>
 </head>
 <body>
-    <h1>Saved Seating Chart</h1>
+    <h1>Saved Seating Chart{% if name %}: {{ name }}{% endif %}</h1>
     {% if error %}
     <p role="alert">{{ error }}</p>
     {% else %}
     <div class="print-actions">
-        <p>This is the latest saved chart. Unsaved changes are not included.</p>
+        <p>Unsaved changes are not included.</p>
         <button type="button" onclick="window.print()">Print or save as PDF</button>
     </div>
     {% for table in tables %}

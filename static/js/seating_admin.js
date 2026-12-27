@@ -5,7 +5,15 @@
     const assignments = {...data.assignments};
     const guests = data.guests;
     const manualGuests = data.manual_guests;
+    const defaultName = data.saved_charts[0].name;
+    const savedCharts = new Map(data.saved_charts.map(chart => [chart.name, chart.version]));
     const saveButton = document.getElementById('save-chart');
+    const saveAsButton = document.getElementById('save-as-chart');
+    const saveAsDialog = document.getElementById('save-as-dialog');
+    const saveAsName = document.getElementById('save-as-name');
+    const savedChartSelect = document.getElementById('saved-chart');
+    const loadButton = document.getElementById('load-chart');
+    const printLink = document.getElementById('print-chart');
     const addGuestButton = document.getElementById('add-guest');
     const picker = document.getElementById('guest-picker');
     const pickerName = document.getElementById('guest-picker-name');
@@ -69,8 +77,27 @@
 
     function savedStatus() {
         return data.updated_at
-            ? `Saved ${new Date(data.updated_at).toLocaleString()}.`
-            : 'No chart saved yet.';
+            ? chartStatus(`Saved ${new Date(data.updated_at).toLocaleString()}.`)
+            : chartStatus('Not saved yet.');
+    }
+
+    function chartStatus(message) {
+        return `${data.name}: ${message}`;
+    }
+
+    function chartUrl(name) {
+        const url = new URL(location.pathname, location.origin);
+        if (name) url.searchParams.set('name', name);
+        return url;
+    }
+
+    function renderChartOptions() {
+        const names = document.getElementById('saved-chart-names');
+        const namedSaves = [...savedCharts.keys()].filter(name => name !== defaultName);
+        const sortedNames = [defaultName, ...namedSaves.sort((a, b) => a.localeCompare(b))];
+        savedChartSelect.replaceChildren(...sortedNames.map(name => new Option(name, name)));
+        names.replaceChildren(...sortedNames.map(name => new Option(name, name)));
+        savedChartSelect.value = data.name;
     }
 
     function guestSeat(guestId) {
@@ -93,7 +120,7 @@
         selectedGuest = null;
         dirty = true;
         if (!conflict) {
-            status.textContent = 'Unsaved changes. Save chart to share these edits.';
+            status.textContent = chartStatus('Unsaved changes. Save chart to share these edits.');
             error.hidden = true;
         }
         render();
@@ -266,6 +293,9 @@
         document.getElementById('seated-count').textContent =
             `${Object.keys(assignments).length} / 96 seats assigned`;
         saveButton.disabled = saving || !dirty || conflict;
+        saveAsButton.disabled = saving;
+        savedChartSelect.disabled = saving;
+        loadButton.disabled = saving;
         addGuestButton.disabled = saving;
         renderGuestList();
     }
@@ -304,55 +334,90 @@
         event.preventDefault();
         moveGuest(event.dataTransfer.getData('text/plain'), null);
     });
-    document.getElementById('reload-chart').addEventListener('click', () => {
-        if (saving) return;
-        if (!dirty || confirm('Discard your unsaved changes and load the latest shared chart?')) {
-            location.reload();
-        }
-    });
     window.addEventListener('beforeunload', event => {
         if (dirty) {
             event.preventDefault();
             event.returnValue = '';
         }
     });
-    saveButton.addEventListener('click', async () => {
-        if (saving || !dirty || conflict) return;
+    async function saveChart(name, version) {
         saving = true;
         error.hidden = true;
-        status.textContent = 'Saving shared chart...';
+        status.textContent = chartStatus('Saving...');
         render();
+        let result;
         try {
-            const response = await fetch(location.origin + location.pathname, {
+            const response = await fetch(chartUrl(''), {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 credentials: 'same-origin',
                 body: JSON.stringify({
                     csrf_token: data.csrf_token,
-                    version: data.version,
+                    name,
+                    version,
                     assignments,
                     manual_guests: manualGuests
                 })
             });
-            const result = await response.json();
+            result = await response.json();
             if (!response.ok) {
-                conflict = response.status === 409;
+                if (name === data.name) conflict = response.status === 409;
                 throw new Error(result.error || 'The chart could not be saved.');
             }
-            data.version = result.version;
-            data.updated_at = result.updated_at;
-            dirty = false;
-            status.textContent = savedStatus();
         } catch (saveError) {
-            status.textContent = 'Your changes have NOT been saved.';
+            status.textContent = chartStatus('Your changes have NOT been saved.');
             error.textContent = `${saveError.message} Your local edits remain on this page.`;
             error.hidden = false;
-        } finally {
             saving = false;
             render();
+            return;
         }
+
+        data.name = name;
+        data.version = result.version;
+        data.updated_at = result.updated_at;
+        savedCharts.set(name, result.version);
+        dirty = false;
+        conflict = false;
+        saving = false;
+        status.textContent = savedStatus();
+        renderChartOptions();
+        const url = chartUrl(name);
+        const editorUrl = url.pathname + url.search;
+        url.searchParams.set('print', '1');
+        printLink.href = url;
+        render();
+        history.replaceState(history.state, '', editorUrl);
+    }
+
+    saveButton.addEventListener('click', () => {
+        if (!saving && dirty && !conflict) saveChart(data.name, data.version);
+    });
+    saveAsButton.addEventListener('click', () => {
+        saveAsName.value = data.name;
+        saveAsName.setCustomValidity('');
+        saveAsDialog.showModal();
+        saveAsName.select();
+    });
+    saveAsName.addEventListener('input', () => saveAsName.setCustomValidity(''));
+    document.getElementById('cancel-save-as').addEventListener('click', () => saveAsDialog.close());
+    document.getElementById('save-as-form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (saving) return;
+        const enteredName = saveAsName.value.trim();
+        const name = enteredName.toLowerCase() === defaultName.toLowerCase()
+            ? defaultName : enteredName;
+        if (!name) {
+            saveAsName.setCustomValidity('Enter a chart name.');
+            saveAsName.reportValidity();
+            return;
+        }
+        if (savedCharts.get(name) != null && !confirm(`Overwrite the saved chart "${name}"?`)) return;
+        saveAsDialog.close();
+        saveChart(name, savedCharts.get(name) ?? null);
     });
 
+    renderChartOptions();
     status.textContent = savedStatus();
     render();
 })();
